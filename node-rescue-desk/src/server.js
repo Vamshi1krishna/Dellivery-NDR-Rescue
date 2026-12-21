@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { readFileSync, existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { dirname, join, resolve } from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
 import { Store } from './store.js';
 import { TmsClient, TmsError, istDate, validSlotDate, sleep } from './tms.js';
@@ -12,10 +12,11 @@ import { NdrPoller } from './poller.js';
 import { OutcomeMonitor } from './outcomes.js';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
-if (process.env.NODE_ENV==='production' && (!process.env.DATA_KEY || !process.env.OPS_TOKEN))
-  throw new Error('Production requires DATA_KEY and OPS_TOKEN');
 const root=dirname(dirname(fileURLToPath(import.meta.url)));
-const store=new Store(process.env.DATA_DIR || join(root,'.data'));
+export async function createDesk({memory=false,snapshot=null,dataKey, demoOnly=false}={}) {
+if (!demoOnly && process.env.NODE_ENV==='production' && (!process.env.DATA_KEY || !process.env.OPS_TOKEN))
+  throw new Error('Production requires DATA_KEY and OPS_TOKEN');
+const store=new Store(process.env.DATA_DIR || join(root,'.data'),dataKey,{memory,snapshot,stableIds:demoOnly});
 const mock=new MockTms(store), demoTenant=store.registerTenant('mock','local-demo-v1');
 const clients=new Map();
 function clientFor(id) {
@@ -27,14 +28,14 @@ function clientFor(id) {
   return clients.get(id);
 }
 let brandConfig={};
-if (process.env.BRAND_CONFIG_PATH) brandConfig=JSON.parse(readFileSync(process.env.BRAND_CONFIG_PATH,'utf8'));
-const gateway=new Gateway(store,clientFor);
-const service=new ConversationService(store,clientFor,{brandConfig,gateway:!!gateway.url});
-const realTenant=process.env.TMS_API_KEY ? store.registerTenant('remote',process.env.TMS_API_KEY) : null;
-const evalEnabled=process.env.ENABLE_EVAL_HOOKS==='true';
+if (!demoOnly && process.env.BRAND_CONFIG_PATH) brandConfig=JSON.parse(readFileSync(process.env.BRAND_CONFIG_PATH,'utf8'));
+const gateway=new Gateway(store,clientFor,demoOnly?{url:'',secret:'',base:'https://example.invalid'}:undefined);
+const service=new ConversationService(store,clientFor,{brandConfig,gateway:!!gateway.url,aiEnabled:!demoOnly});
+const realTenant=!demoOnly && process.env.TMS_API_KEY ? store.registerTenant('remote',process.env.TMS_API_KEY) : null;
+const evalEnabled=!demoOnly && process.env.ENABLE_EVAL_HOOKS==='true';
 const port=Number(process.env.PORT || 3000), host=process.env.HOST || '127.0.0.1';
 const opsToken=process.env.OPS_TOKEN || '';
-const opsOpen=!opsToken && process.env.NODE_ENV!=='production' && ['127.0.0.1','localhost','::1'].includes(host);
+const opsOpen=demoOnly || (!opsToken && process.env.NODE_ENV!=='production' && ['127.0.0.1','localhost','::1'].includes(host));
 const poller=realTenant ? new NdrPoller(store,realTenant,clientFor(realTenant),service) : null;
 const outcomes=new OutcomeMonitor(store,clientFor);
 const pollState=poller?.state || {running:false,lastSuccess:null,lastError:null};
@@ -57,7 +58,7 @@ async function seedDemo() {
     } else if (ndr.awb==='DEMO100005') await service.takeover(id,true);
   }
 }
-if (!realTenant) await seedDemo();
+if (!realTenant && !snapshot) await seedDemo();
 
 function equal(a,b) {
   const x=Buffer.from(a),y=Buffer.from(b);
@@ -94,6 +95,7 @@ function chatView(c) {
 }
 const staticFiles={'/':['index.html','text/html; charset=utf-8'],
   '/app.js':['app.js','text/javascript; charset=utf-8'],'/chat.js':['chat.js','text/javascript; charset=utf-8'],
+  '/transport.js':['transport.js','text/javascript; charset=utf-8'],
   '/style.css':['style.css','text/css; charset=utf-8']};
 const publicRate=new Map();
 function rateAllowed(req) {
@@ -107,7 +109,7 @@ function rateAllowed(req) {
   }
   return ++row.n<=240;
 }
-const server=http.createServer(async(req,res)=>{
+async function handle(req,res) {
   try {
     const url=new URL(req.url,'http://localhost'), path=url.pathname, method=req.method;
     res.setHeader('X-Content-Type-Options','nosniff');
@@ -221,7 +223,10 @@ const server=http.createServer(async(req,res)=>{
     if (e instanceof TmsError) return send(res,e.retryable?503:502,{error:'Transport system unavailable'});
     return send(res,400,{error:'Request could not be completed'});
   }
-});
+}
+
+const server=http.createServer(handle);
+function start() {
 
 function workerFor(fn) {
   let busy=false;
@@ -252,3 +257,11 @@ function stop() {
   setTimeout(()=>process.exit(0),3000).unref();
 }
 process.on('SIGINT',stop); process.on('SIGTERM',stop);
+}
+return {handle,server,store,service,start};
+}
+
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href===import.meta.url) {
+  const desk=await createDesk();
+  desk.start();
+}

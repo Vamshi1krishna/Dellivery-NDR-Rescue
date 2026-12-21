@@ -4,9 +4,9 @@ import { readFileSync } from 'node:fs';
 
 // Only these source paths are eligible for release. Runtime and pilot files
 // are never included, even if someone accidentally stages them.
-const roots=['src/','public/','test/','scripts/','docs/','config/','.github/workflows/'];
+const roots=['src/','api/','public/','test/','scripts/','docs/','config/','.github/workflows/'];
 const rootFiles=new Set(['.dockerignore','.env.example','.gitattributes','.gitignore',
-  'Dockerfile','LICENSE','README.md','package.json','package-lock.json']);
+  'Dockerfile','LICENSE','README.md','package.json','package-lock.json','vercel.json']);
 const patterns=[
   ['private key',/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/],
   ['GitHub credential',/\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{20,}\b/],

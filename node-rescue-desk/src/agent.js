@@ -45,9 +45,9 @@ async function arbitrate(features, candidates, reason) {
 }
 
 export class ConversationService {
-  constructor(store, clientFor, {now=()=>Date.now(),brandConfig={},gateway=false}={}) {
+  constructor(store, clientFor, {now=()=>Date.now(),brandConfig={},gateway=false,aiEnabled=true}={}) {
     this.store=store; this.clientFor=clientFor; this.now=now; this.brandConfig=brandConfig;
-    this.gateway=gateway; this.locks=new Map();
+    this.gateway=gateway; this.aiEnabled=aiEnabled; this.locks=new Map();
   }
   async locked(id, fn) {
     const previous=this.locks.get(id) || Promise.resolve();
@@ -216,7 +216,7 @@ export class ConversationService {
       if (!candidates.length && f.yes && c.reason==='COD_NOT_READY') candidates.push('prepaid');
       if (!candidates.length && f.address) return reply('address');
       let kind=candidates.length===1 ? candidates[0] : null;
-      if (candidates.length) {
+      if (candidates.length && this.aiEnabled) {
         const decision=await arbitrate({hasDay:!!f.day,hasSlot:!!f.slot,hasAddress:addressData,
           requestsReturn:f.rto,requestsOnline:f.prepaid},candidates,
           ['CUSTOMER_NOT_REACHABLE','ADDRESS_ISSUE','COD_NOT_READY','CUSTOMER_REFUSED','FUTURE_DELIVERY_REQUESTED'].includes(c.reason)?c.reason:'OTHER');

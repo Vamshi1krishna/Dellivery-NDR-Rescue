@@ -24,7 +24,7 @@ function time(s){return s ? new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolk
 function titleCase(s){return String(s).replaceAll('_',' ').toLowerCase().replace(/^./,c=>c.toUpperCase());}
 function notice(text){$('notice').textContent=text;$('notice').classList.toggle('hidden',!text);}
 async function api(path,options={}){
-  const r=await fetch(path,{...options,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{}),...options.headers}});
+  const r=await deskFetch(path,{...options,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{}),...options.headers}});
   if(r.status===401){if(!$('login-dialog').open)$('login-dialog').showModal();throw new Error('Operations sign-in required');}
   const data=await r.json();
   if(!r.ok)throw new Error(data.error || 'Request failed');

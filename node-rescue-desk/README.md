@@ -4,7 +4,7 @@ A multilingual delivery-recovery agent and operations console for the Dellivery 
 
 ## Run locally
 
-Requires Node.js 22.13 or newer. Node 24 is recommended.
+Requires Node.js 24.
 
 ~~~sh
 npm ci
@@ -14,6 +14,12 @@ npm start
 Open http://localhost:3000. The default workspace contains six synthetic shipments and a local TMS. Select an active shipment and open **Customer chat** to try the conversation. The desk updates as messages and TMS actions arrive. Take over a conversation to send a human reply or record a validated transport action.
 
 No API keys or external services are needed for the demo. The local database and its encryption key are created in .data and excluded from Git.
+
+## Vercel submission demo
+
+The Vercel adapter runs the same desk and conversation policy against six synthetic shipments. Each browser carries an encrypted, authenticated snapshot of its own demo session. The reset control clears that session. The hosted demo disables external model calls, messaging, real TMS access and evaluation hooks. Reminders run on requests while the desk is open.
+
+The Vercel build generates `server/demo-key` outside the public directory. Keep that file out of Git. To preserve demo sessions across deployments, set `DESK_DEMO_KEY` to a 32-byte hex secret in the Vercel environment. Configure a separate durable service and worker deployment for real TMS traffic and the test hooks described below. Never enter real customer details in the public demo.
 
 ## Connect the sandbox
 

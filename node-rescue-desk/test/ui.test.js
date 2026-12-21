@@ -38,7 +38,7 @@ function environment(){
     createElement:tag=>new Element(tag),hidden:false
   };
   const context=vm.createContext({document,sessionStorage:{getItem:()=>'',setItem:()=>{}},
-    fetch:()=>new Promise(()=>{}),setInterval:()=>0,setTimeout:()=>0,clearTimeout:()=>{},
+    fetch:()=>new Promise(()=>{}),deskFetch:(...args)=>context.fetch(...args),setInterval:()=>0,setTimeout:()=>0,clearTimeout:()=>{},
     matchMedia:()=>({matches:false}),URLSearchParams,Intl,Date,Option:Element});
   vm.runInContext(script,context);
   return {context,elements,run:code=>vm.runInContext(code,context)};
