@@ -1,0 +1,86 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import vm from 'node:vm';
+
+const root=dirname(dirname(fileURLToPath(import.meta.url)));
+const html=readFileSync(join(root,'public/index.html'),'utf8');
+const script=readFileSync(join(root,'public/app.js'),'utf8');
+const css=readFileSync(join(root,'public/style.css'),'utf8');
+
+// A small in-memory DOM checks UI state without a browser or network access.
+class Element {
+  constructor(tag='div') {
+    this.tag=tag;this.children=[];this.attributes={};this.listeners={};this.className='';
+    this.textContent='';this.value='';this.scrollHeight=0;this.scrollTop=0;this.clientHeight=0;
+    this.classList={
+      add:(...names)=>{this.className=[...new Set([...this.className.split(/\s+/).filter(Boolean),...names])].join(' ');},
+      remove:(...names)=>{this.className=this.className.split(/\s+/).filter(x=>x && !names.includes(x)).join(' ');},
+      toggle:(name,force)=>{
+        const has=this.className.split(/\s+/).includes(name), add=force===undefined?!has:force;
+        if(add)this.classList.add(name);else this.classList.remove(name);return add;
+      }
+    };
+  }
+  append(...children){this.children.push(...children);}
+  replaceChildren(...children){this.children=children;}
+  setAttribute(name,value){this.attributes[name]=value;}
+  addEventListener(name,fn){this.listeners[name]=fn;}
+  get lastChild(){return this.children.at(-1) || new Element('text');}
+}
+function environment(){
+  const elements=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],new Element()]));
+  elements.get('action-kind').value='reattempt';
+  const document={
+    getElementById:id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);},
+    createElement:tag=>new Element(tag),hidden:false
+  };
+  const context=vm.createContext({document,sessionStorage:{getItem:()=>'',setItem:()=>{}},
+    fetch:()=>new Promise(()=>{}),setInterval:()=>0,setTimeout:()=>0,clearTimeout:()=>{},
+    matchMedia:()=>({matches:false}),URLSearchParams,Intl,Date,Option:Element});
+  vm.runInContext(script,context);
+  return {context,elements,run:code=>vm.runInContext(code,context)};
+}
+test('queue exposes selection and keeps reason and status readable',()=>{
+  const ui=environment();
+  ui.run("selected='case-1'; queue=[{id:'case-1',awb:'DLV123',brand:'Example',reason:'ADDRESS_ISSUE',status:'handoff'}]; renderQueue()");
+  const row=ui.elements.get('queue').children[0];
+  assert.equal(row.attributes['aria-pressed'],'true');
+  assert.equal(row.children[0].children[0].textContent,'DLV123');
+  assert.equal(row.children[0].children[1].children[0].textContent,' · Address issue');
+  assert.equal(row.children[2].children[0].textContent,'Needs ops');
+  assert.equal(typeof row.listeners.click,'function');
+});
+test('selected case presents the next action for each state',()=>{
+  const ui=environment();
+  assert.match(ui.run("nextAction({status:'active',pending:'reattempt'})"),/confirmation of the re-attempt/);
+  assert.match(ui.run("nextAction({status:'human'})"),/delivery desk/);
+  assert.match(ui.run("nextAction({status:'resolved',outcome:'prepaid'})"),/Prepaid link requested/);
+  assert.match(ui.run("nextAction({status:'opted_out'})"),/suppressed/);
+});
+test('case detail exposes takeover tools and switches timeline tabs',async()=>{
+  const ui=environment();
+  const record={id:'case-1',awb:'DLV123',brand:'Example',reason:'ADDRESS_ISSUE',language:'ta',
+    status:'human',source:'demo',messages:[],timeline:[]};
+  ui.context.fetch=async()=>({status:200,ok:true,json:async()=>record});
+  await ui.run("selected='case-1'; loadDetail()");
+  assert.equal(ui.elements.get('detail-awb').textContent,'DLV123');
+  assert.match(ui.elements.get('detail-meta').textContent,/Tamil/);
+  assert.match(ui.elements.get('next-action').textContent,/delivery desk/);
+  assert.ok(!ui.elements.get('human-tools').className.includes('hidden'));
+  assert.equal(ui.elements.get('chat-link').href,'/chat/case-1');
+  ui.run("pane='timeline'; showPane()");
+  assert.equal(ui.elements.get('tab-timeline').attributes['aria-selected'],'true');
+  assert.equal(ui.elements.get('tab-chat').tabIndex,-1);
+  assert.ok(ui.elements.get('conversation-pane').className.includes('hidden'));
+});
+test('responsive layout and essential controls are present in source',()=>{
+  for(const id of ['queue-panel','detail-panel','next-action','takeover','chat-link','status-filter',
+    'reason-filter','brand-filter','tab-chat','tab-timeline','back-to-queue'])
+    assert.ok(html.includes('id="'+id+'"'),id);
+  assert.match(css,/@media\(max-width:860px\)/);
+  assert.match(css,/@media\(max-width:620px\)/);
+  assert.match(css,/prefers-reduced-motion:reduce/);
+});

@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dellivery | NDR Rescue Desk</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="m12 2 9 5-9 5-9-5 9-5Z M3 7v10l9 5 9-5V7 M12 12v10 M7.5 4.5l9 5"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M20 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
+    <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 7v5h-5 M4 17v-5h5 M5 9a8 8 0 0 1 14-2l1 5 M4 12l1 5a8 8 0 0 0 14-2"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H5l1.5-3.5A8.5 8.5 0 1 1 21 11.5Z"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11 M9 12h11 M9 18h11 M4 6h1 M4 12h1 M4 18h1"/></symbol>
+    <symbol id="i-activity" viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M13 5h6v6 M19 5l-9 9 M19 14v5H5V5h5"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4 20-7Z M22 2 11 13"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z M9 12l2 2 4-5"/></symbol>
+  </svg>
+  <header class="topbar">
+    <div class="top-inner">
+      <div class="identity">
+        <span class="brandmark"><svg class="icon"><use href="#i-box"/></svg></span>
+        <span class="brandname">Dellivery<span class="branddot">.</span></span>
+        <span class="brand-divider"></span><span class="brand-sub">Operations</span>
+      </div>
+      <nav class="nav" aria-label="Workspace">
+        <button class="nav-item selected" id="nav-desk"><svg class="icon"><use href="#i-list"/></svg> Rescue desk</button>
+        <button class="nav-item" id="nav-activity"><svg class="icon"><use href="#i-activity"/></svg> Activity log</button>
+      </nav>
+      <div class="top-status"><span class="live-dot"></span><span>Live workspace</span></div>
+    </div>
+  </header>
+  <main class="page">
+    <div class="heading">
+      <div>
+        <div class="eyebrow"><span class="eyebrow-line"></span> Last-mile operations</div>
+        <h1>NDR rescue desk</h1>
+        <p class="subtitle">Manage failed deliveries, customer conversations and transport updates.</p>
+      </div>
+      <div class="heading-actions"><span id="mode" class="mode-pill">Workspace</span>
+        <button class="button secondary" id="refresh"><svg class="icon"><use href="#i-refresh"/></svg> Refresh</button>
+      </div>
+    </div>
+    <div id="notice" class="notice hidden" role="status"></div>
+    <section class="metrics" aria-label="Rescue metrics">
+      <article class="metric">
+        <div class="metric-top"><span>Contacted</span><span class="metric-icon teal"><svg class="icon"><use href="#i-users"/></svg></span></div>
+        <strong id="m-contacted">–</strong><small>Chat invitations sent</small>
+      </article>
+      <article class="metric">
+        <div class="metric-top"><span>Resolved</span><span class="metric-icon mint"><svg class="icon"><use href="#i-check"/></svg></span></div>
+        <strong id="m-resolved">–</strong><small>Outcomes written to TMS</small>
+      </article>
+      <article class="metric">
+        <div class="metric-top"><span>Rescued %</span><span class="metric-icon amber"><svg class="icon"><use href="#i-target"/></svg></span></div>
+        <strong id="m-rescued">–</strong><small id="m-cost">Rescue actions / resolved</small>
+      </article>
+      <article class="metric">
+        <div class="metric-top"><span>Median resolve time</span><span class="metric-icon blue"><svg class="icon"><use href="#i-clock"/></svg></span></div>
+        <strong id="m-time">–</strong><small>From intake to TMS update</small>
+      </article>
+    </section>
+    <section id="outcome-summary" class="outcome-summary hidden" aria-label="Observed delivery outcomes">
+      <strong>Delivery outcomes</strong><span id="outcome-metrics"></span>
+    </section>
+    <section id="desk-view" class="desk-grid">
+      <div class="panel queue-panel" id="queue-panel" tabindex="-1">
+        <div class="panel-head">
+          <div><h2>Shipment queue <span id="queue-count" class="count">0</span></h2><p class="panel-description">Find and select a shipment to review.</p></div>
+          <span class="sync-label"><span class="live-dot"></span> Auto-updates</span>
+        </div>
+        <div class="filters">
+          <div class="filter-field search-field"><label for="search">Search shipments</label><div class="search"><svg class="icon"><use href="#i-search"/></svg><input id="search" placeholder="AWB or brand"></div></div>
+          <div class="select-row">
+            <div class="filter-field"><label for="status-filter">Status</label>
+            <select id="status-filter" aria-label="Filter status"><option value="">All statuses</option><option value="active">Active</option><option value="human">Human takeover</option><option value="handoff">Needs ops</option><option value="write_pending">Write pending</option><option value="resolved">Resolved</option><option value="opted_out">Opted out</option><option value="closed">Closed</option></select>
+            </div><div class="filter-field"><label for="reason-filter">Reason</label>
+            <select id="reason-filter" aria-label="Filter failure reason"><option value="">All reasons</option><option value="CUSTOMER_NOT_REACHABLE">Unreachable</option><option value="ADDRESS_ISSUE">Address issue</option><option value="COD_NOT_READY">COD not ready</option><option value="CUSTOMER_REFUSED">Refused</option><option value="FUTURE_DELIVERY_REQUESTED">Future delivery</option></select>
+            </div><div class="filter-field"><label for="brand-filter">Brand</label>
+            <select id="brand-filter" aria-label="Filter brand"><option value="">All brands</option></select>
+            </div>
+          </div>
+        </div>
+        <div class="table-head"><span>Shipment / brand</span><span class="reason-column">Reason</span><span>Status</span></div>
+        <div id="queue" class="queue" aria-live="polite"></div>
+        <div class="queue-footer"><span id="queue-footer-text">Loading shipments</span><button id="more" class="text-button hidden">Load more</button></div>
+      </div>
+      <div class="panel detail-panel" id="detail-panel" tabindex="-1">
+        <button class="back-to-queue text-button" id="back-to-queue">↑ Back to queue</button>
+        <div id="empty-detail" class="empty"><svg class="icon"><use href="#i-chat"/></svg><h2>Select a shipment</h2><p>Its conversation and timeline will appear here.</p></div>
+        <div id="detail" class="hidden">
+          <div class="detail-head">
+            <div class="section-kicker">Selected shipment</div>
+            <div class="detail-title"><h2 id="detail-awb"></h2><span id="detail-status"></span></div>
+            <p id="detail-meta" class="detail-meta"></p>
+          </div>
+          <div class="next-step">
+            <div class="next-step-label">Next action</div>
+            <p id="next-action">Review the conversation.</p>
+            <div class="detail-actions">
+              <button id="takeover" class="button secondary"><svg class="icon"><use href="#i-user"/></svg> Take over</button>
+              <a id="chat-link" class="button ghost" target="_blank" rel="noopener"><svg class="icon"><use href="#i-external"/></svg> Customer chat</a>
+            </div>
+          </div>
+          <div class="tabs" role="tablist">
+            <button id="tab-chat" class="tab selected" role="tab" aria-selected="true" aria-controls="conversation-pane" tabindex="0"><svg class="icon"><use href="#i-chat"/></svg> Conversation</button>
+            <button id="tab-timeline" class="tab" role="tab" aria-selected="false" aria-controls="timeline" tabindex="-1"><svg class="icon"><use href="#i-activity"/></svg> Timeline</button>
+          </div>
+          <div id="conversation-pane" role="tabpanel" aria-labelledby="tab-chat">
+            <div id="messages" class="messages"></div>
+            <div id="human-tools" class="human-tools hidden">
+              <form id="human-form"><label for="human-text">Send as delivery desk</label>
+                <div class="compose"><input id="human-text" maxlength="4000" placeholder="Write a reply…" required><button class="button primary" aria-label="Send reply"><svg class="icon"><use href="#i-send"/></svg></button></div>
+              </form>
+              <button id="action-toggle" class="text-button">Record a transport outcome</button>
+              <form id="action-form" class="action-form hidden">
+                <label for="action-kind">Outcome</label>
+                <select id="action-kind"><option value="reattempt">Re-attempt</option><option value="address_update">Address update</option><option value="prepaid">Switch to prepaid</option><option value="rto">Confirm RTO</option></select>
+                <div id="action-fields"></div>
+                <button class="button primary">Write to TMS</button>
+              </form>
+            </div>
+          </div>
+          <div id="timeline" class="timeline hidden" role="tabpanel" aria-labelledby="tab-timeline"></div>
+        </div>
+      </div>
+    </section>
+    <section id="activity-view" class="panel activity-panel hidden">
+      <div class="panel-head"><div><div class="section-kicker">Audit trail</div><h2>Recent activity</h2></div><span class="sync-label"><span class="live-dot"></span> Auto-updates</span></div>
+      <div id="activity-list"></div>
+    </section>
+    <footer class="page-footer"><svg class="icon"><use href="#i-shield"/></svg> Private operations workspace <span>·</span> Customer details are encrypted at rest</footer>
+  </main>
+  <dialog id="login-dialog">
+    <form id="login-form"><div class="section-kicker">Operations access</div><h2>Unlock the desk</h2>
+      <p>Enter the workspace access token.</p>
+      <label for="token">Access token</label><input id="token" type="password" autocomplete="current-password" required>
+      <button class="button primary">Continue</button><p id="login-error" class="error"></p>
+    </form>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "Northstar Goods": {
+    "tone": "brief",
+    "languages": ["en", "hi", "hinglish", "ta"],
+    "allowedActions": ["reattempt", "address_update", "prepaid", "rto"]
+  },
+  "Mango Studio": {
+    "tone": "standard",
+    "languages": ["en", "ta"],
+    "allowedActions": ["reattempt", "address_update", "rto"]
+  }
+}

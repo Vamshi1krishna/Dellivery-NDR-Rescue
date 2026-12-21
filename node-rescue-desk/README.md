@@ -1,0 +1,120 @@
+# Dellivery NDR Rescue Desk
+
+A multilingual delivery-recovery agent and operations console for the Dellivery pilot. The desk turns failed COD attempts into confirmed transport actions, with a durable audit trail and human handoff.
+
+## Run locally
+
+Requires Node.js 22.13 or newer. Node 24 is recommended.
+
+~~~sh
+npm ci
+npm start
+~~~
+
+Open http://localhost:3000. The default workspace contains six synthetic shipments and a local TMS. Select an active shipment and open **Customer chat** to try the conversation. The desk updates as messages and TMS actions arrive. Take over a conversation to send a human reply or record a validated transport action.
+
+No API keys or external services are needed for the demo. The local database and its encryption key are created in .data and excluded from Git.
+
+## Connect the sandbox
+
+Create a tenant using the documented TMS endpoint and put its key in a local .env file. Copy .env.example as a starting point.
+
+~~~sh
+curl -X POST https://d2fx6o52qv8n2b.cloudfront.net/v1/sandbox/tenants \
+  -H 'Content-Type: application/json' -d '{"name":"NDR pilot"}'
+~~~
+
+Set TMS_API_KEY to the returned api_key. The service polls open NDRs in pages of 50 and opens chats for new events. Without a messaging gateway, new chats are marked for the desk to share manually. Configure the gateway below to deliver invitations automatically.
+
+### Test hooks
+
+Set ENABLE_EVAL_HOOKS=true on the test deployment. The hooks use the key supplied by the test and the configured TMS base URL.
+
+~~~http
+POST /api/eval/conversations
+Content-Type: application/json
+
+{"awb":"SHIPMENT_AWB","tms_api_key":"SANDBOX_KEY"}
+~~~
+
+The response contains conversation_id and messages, each with a text field.
+
+~~~http
+POST /api/eval/conversations/{id}/messages
+Content-Type: application/json
+
+{"text":"Tomorrow evening works for me"}
+~~~
+
+The response contains messages with text fields. A complete proposal is confirmed by the customer before the TMS write. A successful write is reflected in the reply. STOP is processed immediately. If a write remains unavailable after retries, the desk retains it in the durable queue for recovery.
+
+The hooks are disabled by default. Enable them only on the test deployment.
+
+## Architecture
+
+~~~mermaid
+flowchart LR
+  TMS["TMS NDR feed"] --> Poll["Paginated poller"]
+  Poll --> Agent["Conversation policy"]
+  Agent <--> Chat["Web chat / signed gateway"]
+  Agent --> Outbox["Durable write queue"]
+  Outbox --> TMS
+  Agent --> Store["Encrypted SQLite desk"]
+  Outbox --> Store
+  Store --> Ops["Operations console"]
+~~~
+
+The policy handles language selection, dates, slots, address extraction, safety and confirmation locally. When OPENAI_API_KEY is set, an optional model arbitrates bounded intent candidates. It receives only categorical features and a reason code. Raw customer text, addresses, phone numbers, AWBs and keys never enter model prompts. Model outages fall back to the local policy.
+
+The TMS client limits requests per key and retries transient reads with backoff. An ambiguous write returns to the durable queue, which checks the shipment before any retry and reuses the same idempotency key. A conflicting re-attempt goes to the desk. Polling checkpoints each completed page so an interruption resumes from the unfinished page.
+
+## Operations
+
+The console supports shipment search and status, reason and brand filters, conversation and timeline views, takeover, manual messages, validated TMS actions, and an activity log.
+
+Contacted counts chat invitations sent. Resolved counts successful TMS outcomes. Rescued % is the share of resolved conversations with a re-attempt, address update or prepaid action. It is a proxy for recovery until delivery outcomes are available. Median resolve time runs from intake to the successful write.
+
+For polled TMS shipments, the desk also shows observed RTO and re-attempt delivery rates with coverage. The outcome monitor checks unique shipments after 30 minutes, then hourly, using the background rate budget. It records recognized delivered or RTO statuses and marks unresolved observations unknown after 14 days. Rates use observed shipments only. Re-attempt success uses observed shipments with a confirmed re-attempt. These measures need a comparable baseline before reporting pilot impact.
+
+Set COST_PER_CONTACT_INR and optionally FIXED_COST_INR to estimate cost per rescue action across the database's reporting period. The synthetic demo uses ₹0.75 per contact as an illustrative assumption. Use actual channel, model and infrastructure costs for a pilot.
+
+### Gateway contract
+
+Set CHANNEL_WEBHOOK_URL, CHANNEL_WEBHOOK_SECRET and PUBLIC_BASE_URL to connect a trusted messaging gateway. Outbound requests are signed with HMAC-SHA256 over the raw JSON body in X-Channel-Signature. Each request includes an Idempotency-Key and a body with event_id, conversation_id, recipient_phone, text and chat_url. The gateway must deduplicate by event_id.
+
+For replies, the gateway sends a signed JSON body to POST /api/channel/inbound with event_id, conversation_id and text. Use the same signature scheme. Signed inbound events are stored in an encrypted inbox and retried after failures. Outbound delivery is retried from the local queue. STOP immediately suppresses contact and cancels undispatched actions. Uncertain writes are reconciled without resending after opt-out. The gateway should use HTTPS and protect phone numbers in transit and at rest.
+
+## Deployment
+
+~~~sh
+docker build -t dellivery-ndr-rescue .
+docker run --rm -p 3000:3000 -v ndr-data:/data \
+  -e OPS_TOKEN=YOUR_LONG_RANDOM_TOKEN \
+  -e DATA_KEY=YOUR_64_HEX_CHARACTER_KEY \
+  dellivery-ndr-rescue
+~~~
+
+Use a TLS reverse proxy, a persistent encrypted volume, a stable DATA_KEY, and an access-controlled OPS_TOKEN for a hosted pilot. Production startup requires both keys. Operations endpoints are disabled without an access token when bound outside loopback or in production. The token is entered in the console and kept in the browser session. Customer chat URLs are unguessable bearer capabilities and should be shared only with their intended customers.
+
+Run one application instance with its persistent SQLite volume. The database provides durable operation and rate-limit state. Add a managed database, operator SSO, retention controls, delivery-status ingestion and gateway monitoring before a larger production rollout. The 30-request/minute TMS quota limits initial catch-up and outbound verification throughput. Monitor polling lag and size the pilot accordingly.
+
+Set BRAND_CONFIG_PATH to a JSON file following config/brands.example.json to configure tone, languages and allowed actions by brand. Opt-out and safety rules remain enforced for every brand.
+
+## Verification
+
+~~~sh
+npm test
+npm run eval -- /path/to/sample_conversations.jsonl
+npm run smoke:live
+npm run audit:release
+~~~
+
+The live smoke test creates a fresh sandbox tenant and synthetic shipments. It makes real requests to the configured TMS sandbox. The supplied pack is intentionally excluded from the repository. See docs/discovery.md and docs/evaluation.md for the pilot scope and measured results.
+
+See docs/assessment.md for the hardening findings, verification and remaining pilot risks. The release audit checks the exact Git-visible file set for prohibited paths and common secret patterns.
+
+## Privacy and safety
+
+Customer messages, addresses, tenant keys and gateway payloads are encrypted with AES-256-GCM in SQLite. Logs and audit events contain only operational metadata. The local development key is stored under .data. Supply a protected DATA_KEY for hosting and back it up securely. Keep the database, key, pilot pack and .env out of source control.
+
+The agent never promises refunds, discounts or free delivery. It checks serviceability, restricts re-attempts to today through three days ahead in IST, excludes Sundays, and requires a valid slot. Abuse closes the chat and off-topic requests are redirected. One reminder is sent after 15 minutes of silence, followed by a handoff after another 15 minutes. Both intervals are configurable.
