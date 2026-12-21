@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dellivery | Delivery chat</title>
+  <link rel="stylesheet" href="/style.css"><script src="/chat.js" defer></script>
+</head>
+<body>
+  <main class="chat-page">
+    <section class="panel chat-shell">
+      <header class="chat-header">
+        <span class="brandmark"><svg class="icon" viewBox="0 0 24 24"><path d="m12 2 9 5-9 5-9-5 9-5Z M3 7v10l9 5 9-5V7 M12 12v10 M7.5 4.5l9 5"/></svg></span>
+        <div><h2 id="chat-brand">Delivery desk</h2><small>Shipment assistance</small></div>
+      </header>
+      <div id="chat-messages" class="messages" aria-live="polite"></div>
+      <form id="chat-form" class="chat-compose compose">
+        <input id="chat-text" maxlength="4000" placeholder="Write a message…" aria-label="Message" required>
+        <button class="button primary" aria-label="Send message">Send</button>
+      </form>
+      <p id="chat-foot" class="chat-foot">Reply STOP to opt out of delivery messages.</p>
+    </section>
+  </main>
+</body>
+</html>

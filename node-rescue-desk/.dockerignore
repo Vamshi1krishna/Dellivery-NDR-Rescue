@@ -1,0 +1,11 @@
+.git
+.data
+.env
+.env.*
+*.key
+*.sqlite*
+node_modules
+*.log
+*.zip
+*conversations.jsonl
+ndr_events.jsonl

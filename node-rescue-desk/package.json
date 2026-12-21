@@ -1,0 +1,16 @@
+{
+  "name": "dellivery-ndr-rescue",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Multilingual NDR rescue desk with durable TMS write-back",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test test/*.test.js",
+    "eval": "node scripts/evaluate.js",
+    "smoke:live": "node scripts/smoke-live.js",
+    "audit:release": "node scripts/audit-release.js"
+  }
+}
