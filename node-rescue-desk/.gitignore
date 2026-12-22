@@ -11,3 +11,5 @@ pilot-pack/
 *.zip
 sample_conversations.jsonl
 ndr_events.jsonl
+server/demo-key
+.vercel/

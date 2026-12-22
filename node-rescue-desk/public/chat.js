@@ -1,7 +1,7 @@
 const $=id=>document.getElementById(id), id=location.pathname.split('/').pop();
 let signature='';
 async function load(){
-  const response=await fetch('/api/chat/'+id);
+  const response=await deskFetch('/api/chat/'+id);
   if(!response.ok){$('chat-foot').textContent='This chat is unavailable.';$('chat-form').classList.add('hidden');return;}
   const c=await response.json(), sig=JSON.stringify(c.messages);
   $('chat-brand').textContent=c.brand+' · Delivery desk';
@@ -25,9 +25,9 @@ async function load(){
 $('chat-form').onsubmit=async e=>{
   e.preventDefault();const text=$('chat-text').value;const button=$('chat-form').querySelector('button');button.disabled=true;
   try{
-    const r=await fetch('/api/chat/'+id+'/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})});
+    const r=await deskFetch('/api/chat/'+id+'/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})});
     if(!r.ok)throw new Error();$('chat-text').value='';await load();
   }catch{$('chat-foot').textContent='Message could not be sent. Please try again.';}
   finally{button.disabled=false;}
 };
-void load();setInterval(()=>{if(!document.hidden)void load().catch(()=>{});},3000);
+void load();setInterval(()=>{if(!document.hidden)void load().catch(()=>{});},liveCustomer?12000:3000);

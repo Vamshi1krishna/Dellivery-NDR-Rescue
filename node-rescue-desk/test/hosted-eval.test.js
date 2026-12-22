@@ -1,0 +1,137 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { hostedEvalService, hostedEvalHandler } from '../src/hosted-eval.js';
+import { StoreConflict } from '../src/vercel-blob-store.js';
+import { istDate, validSlotDate } from '../src/tms.js';
+import { workspaceHandler, customerHandler, maintenanceHandler } from '../src/hosted-routes.js';
+
+class MemoryCAS {
+  rows=new Map();
+  async list(prefix,cursor,limit) {
+    const all=[...this.rows.keys()].filter(x=>x.startsWith(prefix)).sort();
+    const start=Number(cursor || 0), selected=all.slice(start,start+limit);
+    return {blobs:selected.map(pathname=>({pathname})),hasMore:start+limit<all.length,cursor:String(start+limit)};
+  }
+  async read(path) {
+    const row=this.rows.get(path);
+    return row?{bytes:Buffer.from(row.bytes),etag:row.etag}:null;
+  }
+  async write(path,bytes,etag=null) {
+    const row=this.rows.get(path);
+    if ((row?.etag || null)!==etag) throw new StoreConflict();
+    const next=String(Number(row?.etag || 0)+1);
+    this.rows.set(path,{bytes:Buffer.from(bytes),etag:next});
+    return next;
+  }
+}
+
+test('hosted conversations survive instance changes, concurrent starts and lost TMS responses',{timeout:30000},async()=>{
+  const backend=new MemoryCAS(), key='private-test-key', secret='a'.repeat(64);
+  const ndr={ndr_id:'ndr-1',awb:'TEST100',brand:'Test',reason_code:'CUSTOMER_NOT_REACHABLE',
+    customer:{phone:'9999999999',preferred_language:'en'},address:{city:'Delhi'}};
+  const ship={status:'NDR',payment_mode:'COD',next_attempt:null,opted_out:false,address:{},timeline:[]};
+  let writes=0;
+  const upstream=http.createServer(async(req,res)=>{
+    const path=new URL(req.url,'http://localhost').pathname;
+    res.setHeader('Content-Type','application/json');
+    if (req.headers.authorization!=='Bearer '+key) return res.writeHead(401).end('{}');
+    if (path==='/v1/ndr') return res.end(JSON.stringify({data:[ndr]}));
+    if (path==='/v1/shipments/TEST100') return res.end(JSON.stringify(ship));
+    if (path==='/v1/shipments/TEST100/reattempt') {
+      let body=''; for await (const chunk of req) body+=chunk;
+      writes++; ship.next_attempt=JSON.parse(body); ship.status='REATTEMPT_SCHEDULED';
+      assert.ok(req.headers['idempotency-key']);
+      return req.socket.destroy();
+    }
+    return res.writeHead(404).end('{}');
+  });
+  await new Promise(resolve=>upstream.listen(0,'127.0.0.1',resolve));
+  const previous=process.env.TMS_BASE_URL;
+  process.env.TMS_BASE_URL='http://127.0.0.1:'+upstream.address().port;
+  try {
+    const one=hostedEvalService(backend,secret), two=hostedEvalService(backend,secret);
+    const [a,b]=await Promise.all([one.start('TEST100',key),two.start('TEST100',key)]);
+    assert.equal(a.conversation_id,b.conversation_id);
+    const id=a.conversation_id;
+    assert.equal((await one.workspace('/conversations')).conversations[0].id,id);
+    assert.equal((await one.workspace('/metrics')).contacted,1);
+    assert.equal((await two.customerView(id)).id,id);
+    assert.equal((await one.reindex()).indexed,1);
+    const originalNow=Date.now;
+    try {
+      Date.now=()=>originalNow()+16*60000;
+      assert.equal((await one.maintenance()).processed,1);
+      assert.equal((await two.maintenance()).processed,0);
+    } finally { Date.now=originalNow; }
+    await one.workspace('/conversations/'+id+'/takeover',{}, {enabled:true});
+    await two.workspace('/conversations/'+id+'/messages',{}, {text:'We are checking your delivery.'});
+    await one.workspace('/conversations/'+id+'/takeover',{}, {enabled:false});
+    const detail=await two.workspace('/conversations/'+id);
+    assert.equal(detail.timeline.filter(e=>e.kind==='reminder_sent').length,1);
+    assert.ok(detail.messages.some(m=>m.role==='human'));
+    let day=istDate(Date.now(),1); if (!validSlotDate(day,'evening')) day=istDate(Date.now(),2);
+    const proposal=await two.message(id,day+' evening works');
+    assert.ok(proposal.messages.length);
+    const [first,second]=await Promise.all([one.message(id,'Yes, correct'),two.message(id,'Yes, correct')]);
+    assert.equal(writes,1); assert.ok(ship.next_attempt);
+    assert.ok(first.messages.length || second.messages.length);
+    for (const row of backend.rows.values()) {
+      assert.equal(row.bytes.includes(Buffer.from(key)),false);
+      assert.equal(row.bytes.includes(Buffer.from('9999999999')),false);
+    }
+  } finally {
+    if (previous===undefined) delete process.env.TMS_BASE_URL; else process.env.TMS_BASE_URL=previous;
+    upstream.closeAllConnections(); await new Promise(resolve=>upstream.close(resolve));
+  }
+});
+
+test('evaluation handler is disabled unless explicitly enabled',async()=>{
+  let status;
+  const handler=hostedEvalHandler({enabled:false});
+  await handler({method:'POST'},{writeHead:s=>{status=s;},end(){}});
+  assert.equal(status,404);
+  assert.throws(()=>hostedEvalService(new MemoryCAS(),'short'));
+});
+
+test('live workspace and maintenance reject requests without their secrets',async()=>{
+  for (const handler of [workspaceHandler({},'secret'),maintenanceHandler({},'secret')]) {
+    let status;
+    await handler({method:'GET',headers:{},url:'/api/ops-live/metrics'},
+      {writeHead:s=>{status=s;},end(){}});
+    assert.ok([401,403].includes(status));
+  }
+  let status;
+  await customerHandler(null)({method:'GET',headers:{},url:'/'},{writeHead:s=>{status=s;},end(){}});
+  assert.equal(status,404);
+});
+
+test('hosted polling resumes and deduplicates the TMS feed',{timeout:20000},async()=>{
+  const backend=new MemoryCAS();
+  const rows=['POLL101','POLL102'].map((awb,i)=>({awb,ndr_id:'poll-'+i,brand:'Test',
+    reason_code:'CUSTOMER_NOT_REACHABLE',customer:{preferred_language:'en',phone:'9999999999'},address:{city:'Delhi'}}));
+  const upstream=http.createServer((req,res)=>{
+    const path=new URL(req.url,'http://localhost').pathname;
+    res.setHeader('Content-Type','application/json');
+    if (req.headers.authorization!=='Bearer poll-test-key') return res.writeHead(401).end('{}');
+    if (path==='/v1/ndr') return res.end(JSON.stringify({data:rows,next_page:null}));
+    if (path.startsWith('/v1/shipments/')) return res.end(JSON.stringify({status:'NDR',opted_out:false}));
+    res.writeHead(404).end('{}');
+  });
+  await new Promise(resolve=>upstream.listen(0,'127.0.0.1',resolve));
+  const previous={TMS_BASE_URL:process.env.TMS_BASE_URL,TMS_API_KEY:process.env.TMS_API_KEY,ENABLE_TMS_POLL:process.env.ENABLE_TMS_POLL};
+  Object.assign(process.env,{TMS_BASE_URL:'http://127.0.0.1:'+upstream.address().port,TMS_API_KEY:'poll-test-key',ENABLE_TMS_POLL:'true'});
+  try {
+    const service=hostedEvalService(backend,'b'.repeat(64));
+    assert.equal((await service.maintenance()).polling.added,2);
+    assert.equal((await service.maintenance()).polling.added,0);
+    const queue=(await service.workspace('/conversations')).conversations;
+    assert.equal(queue.length,2); assert.equal(queue[0].source,'poll'); assert.equal(queue[0].status,'handoff');
+    assert.equal((await service.customerView(queue[0].id)).messages.length,1);
+    await service.message(queue[0].id,'Tomorrow evening works');
+    assert.equal((await service.workspace('/conversations/'+queue[0].id)).status,'active');
+  } finally {
+    for (const [k,v] of Object.entries(previous)) { if (v===undefined) delete process.env[k]; else process.env[k]=v; }
+    upstream.closeAllConnections(); await new Promise(resolve=>upstream.close(resolve));
+  }
+});

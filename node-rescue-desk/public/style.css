@@ -21,6 +21,8 @@
 }
 *{box-sizing:border-box}
 body{margin:0;background:var(--canvas);color:var(--ink)}
+.demo-banner{display:flex;align-items:center;justify-content:center;gap:16px;flex-wrap:wrap;padding:8px 20px;background:#e7eddf;color:#294235;font-size:14px;border-bottom:1px solid #b6c3ae}
+.demo-banner button{border:1px solid #829681;background:transparent;border-radius:3px;padding:3px 10px;font-weight:600}
 button,input,select,textarea{font:inherit;color:inherit}
 button,a,select{cursor:pointer}
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,
@@ -177,8 +179,9 @@ select{width:100%;min-height:39px;font-size:14px;font-weight:550}
 .empty>.icon{width:32px;height:32px;color:var(--forest)}
 .empty h2{color:var(--ink)}
 .queue-empty{padding:30px 25px;text-align:center;color:var(--muted)}
-.page-footer{justify-content:center;gap:8px;margin-top:20px;color:var(--muted);font-size:13px;text-align:center}
+.page-footer{justify-content:center;flex-wrap:wrap;gap:8px;margin-top:20px;color:var(--muted);font-size:13px;text-align:center}
 .page-footer .icon{width:16px;height:16px}
+.demo-reset{margin-left:8px;font-size:inherit}
 .notice{margin-bottom:15px;padding:10px 13px;border-left:3px solid var(--accent);background:var(--warm);color:#704021}
 dialog{min-width:min(350px,90vw);padding:24px;border:1px solid var(--line-strong);border-radius:4px;background:var(--paper);color:var(--ink);box-shadow:0 10px 35px #182e2830}
 dialog::backdrop{background:#182e2860}

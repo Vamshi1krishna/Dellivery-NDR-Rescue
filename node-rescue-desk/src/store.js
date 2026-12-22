@@ -4,18 +4,25 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 export const hash = value => createHash('sha256').update(String(value)).digest('hex');
+export function stableConversationId(tenant,ndrId) {
+  const h=hash(tenant+':'+ndrId);
+  return `${h.slice(0,8)}-${h.slice(8,12)}-4${h.slice(13,16)}-8${h.slice(17,20)}-${h.slice(20,32)}`;
+}
 export const iso = (time = Date.now()) => new Date(time).toISOString();
 
 export class Store {
-  constructor(directory, suppliedKey = process.env.DATA_KEY) {
+  constructor(directory, suppliedKey = process.env.DATA_KEY, { memory = false, snapshot = null, stableIds = false } = {}) {
     const dir = resolve(directory);
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    if (!memory) mkdirSync(dir, { recursive: true, mode: 0o700 });
     const keyFile = join(dir, 'secret.key');
+    if (memory && !suppliedKey) throw new Error('Memory stores require an encryption key');
     if (suppliedKey && !/^[a-f\d]{64}$/i.test(suppliedKey)) throw new Error('DATA_KEY must be 32 bytes of hex');
     if (!suppliedKey && !existsSync(keyFile)) writeFileSync(keyFile, randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' });
     this.key = Buffer.from(suppliedKey || readFileSync(keyFile, 'utf8').trim(), 'hex');
+    this.stableIds = stableIds;
     if (this.key.length !== 32) throw new Error('Invalid data encryption key');
-    this.db = new DatabaseSync(join(dir, 'desk.sqlite'));
+    this.db = new DatabaseSync(memory ? ':memory:' : join(dir, 'desk.sqlite'));
+    if (snapshot) this.db.deserialize(snapshot);
     this.db.exec(`
       PRAGMA journal_mode = WAL;
       PRAGMA busy_timeout = 5000;
@@ -116,7 +123,7 @@ export class Store {
     return row && { id: row.id, kind: row.kind, secret: this.open(row.secret) };
   }
   createConversation(tenant, ndr, state, language, status = 'active', now = Date.now()) {
-    const id = randomUUID();
+    const id = this.stableIds ? stableConversationId(tenant,ndr.ndr_id) : randomUUID();
     const contact = this.contactIdentity(tenant,ndr);
     const at = iso(now);
     this.db.prepare(`INSERT OR IGNORE INTO conversations
