@@ -78,7 +78,11 @@ test('HTTP eval hooks act on the supplied TMS and survive a lost write response'
       }).on('error',reject);
     });
     assert.equal(rebound,403);
-    const page=await fetch(base+'/').then(r=>r.text());assert.ok(page.includes('NDR rescue desk'));
+    const response=await fetch(base+'/');
+    assert.equal(response.headers.get('referrer-policy'),'no-referrer');
+    assert.equal(response.headers.get('x-frame-options'),'DENY');
+    assert.match(response.headers.get('content-security-policy'),/frame-ancestors 'none'/);
+    const page=await response.text();assert.ok(page.includes('NDR rescue desk'));
   }finally{
     if(child){child.kill();await new Promise(resolve=>child.once('exit',resolve));}
     upstream.closeAllConnections();await new Promise(resolve=>upstream.close(resolve));

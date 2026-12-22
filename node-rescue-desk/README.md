@@ -1,6 +1,23 @@
 # Dellivery NDR Rescue Desk
 
-A multilingual delivery-recovery agent and operations console for the Dellivery pilot. The desk turns failed COD attempts into confirmed transport actions, with a durable audit trail and human handoff.
+Recover failed cash-on-delivery shipments with a multilingual customer chat and an operations desk.
+The agent confirms a slot, corrected address, prepaid switch or return before updating the TMS.
+Operators can take over exceptions and inspect the shipment timeline.
+
+**[Open the live demo](https://dellivery-ndr-rescue-ruddy.vercel.app/)**
+
+![NDR rescue desk with synthetic shipments](docs/desk-preview.png)
+
+## Why this stands out
+
+| Capability | Evidence |
+| --- | --- |
+| English, Hindi, Hinglish and Tamil | 300/300 sample outcomes matched with the local policy and simulated TMS |
+| Durable TMS writes | Reconciliation prevents duplicate actions after a lost response |
+| Privacy-conscious arbitration | Optional model receives categorical features only |
+| Recovery economics | 183 rescue actions; illustrative ₹137.25 / 183 = ₹0.75 per action |
+
+The sample is templated and the cost is assumed. A rescue action can still end in RTO. See [evaluation details](docs/evaluation.md).
 
 ## Run locally
 
@@ -19,6 +36,10 @@ The standalone server loads `.env` from the current working directory. Existing 
 
 ## Vercel submission demo
 
+<details>
+<summary>Deployment, storage and maintenance setup</summary>
+
+
 The public Vercel landing page runs the desk against six synthetic shipments. Each browser carries an encrypted, authenticated snapshot of its own demo session. The reset control clears that session. The demo does not send messages or access real customer data.
 
 The protected `/ops` workspace shows conversations started through the live hooks, including filters, takeover, timelines and customer chat links at `/live-chat/{id}`. Set `OPS_LIVE_TOKEN` to a strong secret to unlock it. The live hooks use encrypted private Vercel Blob storage, compare-and-swap leases and a checkpointed outbox. They reconcile ambiguous TMS writes before retrying. The workspace index can be rebuilt in pages using authenticated `POST /api/ops-live/reindex` with `{"cursor":null}`, then the returned cursor until it is null.
@@ -29,7 +50,9 @@ Set `OPS_LIVE_TOKEN` to at least 16 characters for the protected workspace. Verc
 
 To ingest an actual sandbox feed, set `TMS_API_KEY` as a Vercel secret and `ENABLE_TMS_POLL=true`. The scheduled worker pages through open NDRs, checkpoints its position and shares the TMS rate budget. New cases appear in the protected workspace for an operator to share their customer chat links. The first chat open records contact. The poller processes up to 40 new cases per run and resumes on the next run. The standalone server also supports the signed messaging gateway described below.
 
-The build generates `server/demo-key` outside the public directory. Keep that file out of Git. To preserve demo sessions across deployments, set `DESK_DEMO_KEY` to a 32-byte hex secret in the Vercel environment.
+Set `DESK_DEMO_KEY` to a stable 32-byte hex secret in Vercel. The build validates it and the function reads it from the runtime environment. No demo key is generated or bundled in the source or image. Rotating it invalidates existing demo sessions.
+
+</details>
 
 ## Connect the sandbox
 
@@ -130,6 +153,10 @@ The live smoke test creates a fresh sandbox tenant and synthetic shipments. It m
 See docs/assessment.md for the hardening findings, verification and remaining pilot risks. The release audit checks the exact Git-visible file set for prohibited paths and common secret patterns.
 
 ## Privacy and safety
+
+Customer chat links carry a signed capability with a 256-bit authentication tag. The internal UUID alone cannot open a chat. Existing UUID-only links must be reissued from the desk after upgrading. Treat links as secrets and restrict access to hosting request logs. Rotate the corresponding key if a link-signing key is compromised.
+
+Hosted public evaluation and customer routes use shared, keyed rate counters with per-source and per-conversation limits. Requests fail closed when the counter store is unavailable. Configure Vercel Firewall rate rules for additional protection against distributed traffic. The maintenance route requires an exact bearer secret of at least 16 characters.
 
 Customer messages, addresses, tenant keys and gateway payloads are encrypted with AES-256-GCM in SQLite. In `src/agent.js`, the optional model request is built from booleans, an action list and a whitelisted reason code. It never includes raw customer text. Application error logs contain event names and categories. Audit details are encrypted in storage and visible to authorized operators. The local development key is stored under .data. Supply a protected DATA_KEY for hosting and back it up securely. Keep the database, key, pilot pack and .env out of source control.
 

@@ -10,6 +10,7 @@ import { ConversationService } from './agent.js';
 import { Gateway } from './gateway.js';
 import { NdrPoller } from './poller.js';
 import { OutcomeMonitor } from './outcomes.js';
+import { issueChatCapability, readChatCapability } from './chat-capability.js';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
 const root=dirname(dirname(fileURLToPath(import.meta.url)));
@@ -86,10 +87,10 @@ function parse(raw) {
   try { const obj=JSON.parse(raw); if (!obj || typeof obj!=='object' || Array.isArray(obj)) throw new Error(); return obj; }
   catch { throw Object.assign(new Error('Invalid JSON'),{http:400}); }
 }
-function view(c) {
+function view(c,store) {
   return {id:c.id,awb:c.awb,brand:c.brand,reason:c.reason,language:c.language,status:c.status,
     outcome:c.outcome,created_at:c.created_at,updated_at:c.updated_at,resolved_at:c.resolved_at,
-    source:c.state.source,pending:c.state.pending?.kind || null};
+    source:c.state.source,pending:c.state.pending?.kind || null,chat_token:issueChatCapability(c.id,store.key)};
 }
 function chatView(c) {
   return {id:c.id,brand:c.brand,status:c.status,language:c.language,messages:store.messages(c.id)};
@@ -115,12 +116,15 @@ async function handle(req,res) {
     const url=new URL(req.url,'http://localhost'), path=url.pathname, method=req.method;
     res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Referrer-Policy','no-referrer');
+    res.setHeader('X-Frame-Options','DENY');
+    if (req.socket.encrypted || /^https:\/\//i.test(process.env.PUBLIC_BASE_URL || ''))
+      res.setHeader('Strict-Transport-Security','max-age=31536000; includeSubDomains');
     res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     // A loopback-only, unauthenticated demo must reject DNS-rebinding hosts.
     if (opsOpen && !/^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(req.headers.host || ''))
       return send(res,403,{error:'Host not allowed'});
     if (path==='/health' && method==='GET') return send(res,200,{ok:true,mode:realTenant?'tms':'demo',eval:evalEnabled});
-    const asset=staticFiles[path] || (/^\/chat\/[a-f0-9-]{36}$/.test(path) ? ['chat.html','text/html; charset=utf-8'] : null);
+    const asset=staticFiles[path] || (/^\/chat\/[A-Za-z0-9_-]{64}$/.test(path) ? ['chat.html','text/html; charset=utf-8'] : null);
     if (asset && method==='GET') {
       res.writeHead(200,{'Content-Type':asset[1],'Cache-Control':'no-store'});
       return res.end(readFileSync(join(root,'public',asset[0])));
@@ -156,7 +160,7 @@ async function handle(req,res) {
       if (match) {
         const c=store.get(match[1]);
         if (!c) return send(res,404,{error:'Conversation not found'});
-        if (method==='GET' && !match[2]) return send(res,200,{...view(c),messages:store.messages(c.id),timeline:store.timeline(c.id)});
+        if (method==='GET' && !match[2]) return send(res,200,{...view(c,store),messages:store.messages(c.id),timeline:store.timeline(c.id)});
         if (method==='POST' && match[2]) {
           const body=parse(await readBody(req));
           if (match[2]==='takeover') await service.takeover(c.id,body.enabled===true);
@@ -206,9 +210,10 @@ async function handle(req,res) {
       const result=await gateway.inbound(await readBody(req),req.headers['x-channel-signature'],service);
       return send(res,result.status,result.body);
     }
-    const chat=path.match(/^\/api\/chat\/([a-f0-9-]{36})(\/messages)?$/);
+    const chat=path.match(/^\/api\/chat\/([A-Za-z0-9_-]{64})(\/messages)?$/);
     if (chat) {
-      const c=store.get(chat[1]);
+      const id=readChatCapability(chat[1],store.key);
+      const c=id ? store.get(id) : null;
       if (!c || c.state.source==='eval') return send(res,404,{error:'Conversation not found'});
       if (method==='GET' && !chat[2]) return send(res,200,chatView(c));
       if (method==='POST' && chat[2]) {

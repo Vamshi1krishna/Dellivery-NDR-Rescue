@@ -63,14 +63,14 @@ test('selected case presents the next action for each state',()=>{
 test('case detail exposes takeover tools and switches timeline tabs',async()=>{
   const ui=environment();
   const record={id:'case-1',awb:'DLV123',brand:'Example',reason:'ADDRESS_ISSUE',language:'ta',
-    status:'human',source:'demo',messages:[],timeline:[]};
+    status:'human',source:'demo',chat_token:'test-capability',messages:[],timeline:[]};
   ui.context.fetch=async()=>({status:200,ok:true,json:async()=>record});
   await ui.run("selected='case-1'; loadDetail()");
   assert.equal(ui.elements.get('detail-awb').textContent,'DLV123');
   assert.match(ui.elements.get('detail-meta').textContent,/Tamil/);
   assert.match(ui.elements.get('next-action').textContent,/delivery desk/);
   assert.ok(!ui.elements.get('human-tools').className.includes('hidden'));
-  assert.equal(ui.elements.get('chat-link').href,'/chat/case-1');
+  assert.equal(ui.elements.get('chat-link').href,'/chat/test-capability');
   ui.run("pane='timeline'; showPane()");
   assert.equal(ui.elements.get('tab-timeline').attributes['aria-selected'],'true');
   assert.equal(ui.elements.get('tab-chat').tabIndex,-1);

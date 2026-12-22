@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { issueChatCapability } from './chat-capability.js';
 
 export function signature(secret,body) {
   return 'sha256='+createHmac('sha256',secret).update(body).digest('hex');
@@ -60,7 +61,7 @@ export class Gateway {
         }
         const data=this.store.open(row.payload);
         const body=JSON.stringify({event_id:row.id,conversation_id:data.conversation_id,
-          recipient_phone:data.phone,text:data.text,chat_url:this.base+'/chat/'+data.conversation_id});
+          recipient_phone:data.phone,text:data.text,chat_url:this.base+'/chat/'+issueChatCapability(data.conversation_id,this.store.key)});
         const response=await fetch(this.url,{method:'POST',headers:{'Content-Type':'application/json',
           'X-Channel-Signature':signature(this.secret,body),'Idempotency-Key':row.id},body,signal:AbortSignal.timeout(10000)});
         if (!response.ok) throw new Error('Delivery failed');

@@ -109,8 +109,8 @@ async function loadDetail(){
   const take=$('takeover');take.lastChild.textContent=c.status==='human'?' Resume agent':' Take over';
   take.disabled=['resolved','opted_out','write_pending'].includes(c.status);
   take.classList.toggle('hidden',take.disabled);
-  $('chat-link').href=(liveWorkspace?'/live-chat/':'/chat/')+c.id;
-  $('chat-link').classList.toggle('hidden',c.source==='eval' && !liveWorkspace);
+  $('chat-link').href=c.chat_token?(liveWorkspace?'/live-chat/':'/chat/')+c.chat_token:'#';
+  $('chat-link').classList.toggle('hidden',!c.chat_token || (c.source==='eval' && !liveWorkspace));
   $('human-tools').classList.toggle('hidden',c.status!=='human');
   renderMessages(c.messages);renderTimeline(c.timeline);showPane();
 }

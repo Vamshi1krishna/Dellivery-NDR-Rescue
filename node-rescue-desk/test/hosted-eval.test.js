@@ -115,6 +115,8 @@ test('hosted conversations survive instance changes, concurrent starts and lost 
     await two.workspace('/conversations/'+id+'/messages',{}, {text:'We are checking your delivery.'});
     await one.workspace('/conversations/'+id+'/takeover',{}, {enabled:false});
     const detail=await two.workspace('/conversations/'+id);
+    assert.equal(one.resolveChatToken(detail.chat_token),id);
+    assert.equal(two.resolveChatToken(id),null);
     assert.equal(detail.timeline.filter(e=>e.kind==='reminder_sent').length,1);
     assert.ok(detail.messages.some(m=>m.role==='human'));
     let day=istDate(Date.now(),1); if (!validSlotDate(day,'evening')) day=istDate(Date.now(),2);
@@ -142,7 +144,7 @@ test('evaluation handler is disabled unless explicitly enabled',async()=>{
 });
 
 test('live workspace and maintenance reject requests without their secrets',async()=>{
-  for (const handler of [workspaceHandler({},'test-operator-token'),maintenanceHandler({},'secret')]) {
+  for (const handler of [workspaceHandler({},'test-operator-token'),maintenanceHandler({},'test-cron-secret-long')]) {
     let status;
     await handler({method:'GET',headers:{},url:'/api/ops-live/metrics'},
       {writeHead:s=>{status=s;},end(){}});

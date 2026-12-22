@@ -5,6 +5,8 @@ import { TmsClient, TmsError, sleep } from './tms.js';
 import { signals, say } from './language.js';
 import { hash, stableConversationId } from './store.js';
 import { StoreConflict } from './vercel-blob-store.js';
+import { issueChatCapability, readChatCapability } from './chat-capability.js';
+import { createRequestGuard } from './request-guard.js';
 
 const MAX_SNAPSHOT=2*1024*1024;
 const derive=(key,label)=>createHmac('sha256',key).update(label).digest();
@@ -15,6 +17,7 @@ const unavailable=()=>Object.assign(new Error('Transport update is awaiting reco
 export function hostedEvalService(backend,secret,{messageBudgetMs=6000}={}) {
   if (!/^[a-f\d]{64}$/i.test(secret || '')) throw new Error('A 32-byte evaluation key is required');
   const root=Buffer.from(secret,'hex'), stateKey=derive(root,'eval-state-v1');
+  const requestGuard=createRequestGuard(backend,derive(root,'request-guard-v1'));
   const dataKey=derive(root,'eval-data-v1').toString('hex'), indexKey=derive(root,'eval-index-v1');
   const index=value=>createHmac('sha256',indexKey).update(value).digest('hex');
   const path=id=>'eval/v1/conversations/'+id+'.bin';
@@ -261,10 +264,13 @@ export function hostedEvalService(backend,secret,{messageBudgetMs=6000}={}) {
     }
   }
   return {
+    resolveChatToken:token=>readChatCapability(token,root),
+    requestGuard,
     async start(awb,apiKey) {
       const desk=await createDesk({memory:true,dataKey,evalOnly:true,rateLimiter});
       try {
         const client=new TmsClient(desk.store,{secret:apiKey},undefined,{rateLimiter});
+        client.deadline=Date.now()+25000; client.requestTimeoutMs=8000;
         const ndr=await client.find(awb);
         if (!ndr) throw Object.assign(new Error('NDR not found'),{http:404});
         const ship=await client.shipment(awb);
@@ -398,7 +404,7 @@ export function hostedEvalService(backend,secret,{messageBudgetMs=6000}={}) {
       }
       const m=pathname.match(/^\/conversations\/([a-f0-9-]{36})(?:\/(takeover|messages|actions))?$/);
       if (!m) throw Object.assign(new Error('Not found'),{http:404});
-      if (!m[2]) return readCase(m[1],(desk,c)=>({...summary(desk,c.id,0),
+      if (!m[2]) return readCase(m[1],(desk,c)=>({...summary(desk,c.id,0),chat_token:issueChatCapability(c.id,root),
         messages:desk.store.messages(c.id),timeline:desk.store.timeline(c.id)}));
       const result=await withLease(m[1],async desk=>{
         if (await suppressIfNeeded(desk,m[1])) return {suppressed:true};
@@ -417,9 +423,9 @@ export function hostedEvalService(backend,secret,{messageBudgetMs=6000}={}) {
 export function hostedEvalHandler({backend,secret,enabled=false}={}) {
   const service=enabled ? hostedEvalService(backend,secret) : null;
   return async (req,res)=>{
-    const reply=(status,body)=>{
+    const reply=(status,body,retryAfter)=>{
       res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',
-        'X-Content-Type-Options':'nosniff'});
+        'X-Content-Type-Options':'nosniff',...(retryAfter?{'Retry-After':String(retryAfter)}:{})});
       res.end(JSON.stringify(body));
     };
     if (!service) return reply(404,{error:'Not found'});
@@ -434,6 +440,8 @@ export function hostedEvalHandler({backend,secret,enabled=false}={}) {
       const route=url.searchParams.get('route'), id=match?.[1] || (route==='message'?url.searchParams.get('id'):null);
       if (!start && !match && route!=='start' && !(route==='message' && /^[a-f0-9-]{36}$/.test(id || '')))
         return reply(404,{error:'Not found'});
+      const limited=await service.requestGuard(req,start || route==='start'?'eval-start':'eval-message',id);
+      if (limited) return reply(limited.status,{error:limited.status===429?'Too many requests':'Rate protection unavailable'},limited.retryAfter);
       let body;
       if (req.body!==undefined) {
         const raw=typeof req.body==='string'?req.body:JSON.stringify(req.body);
