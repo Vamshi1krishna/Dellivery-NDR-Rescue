@@ -19,6 +19,7 @@
 
 - `/health` reports standalone database readiness or hosted configuration readiness. The hosted check does not probe Blob or TMS connectivity. Monitor it and scheduled maintenance independently.
 - Application logs record fixed component names, status and duration for failures and slow requests. Configure hosting log retention, restricted access, uptime checks and critical-error notifications for an identified on-call recipient. Use a firewall for distributed abuse protection.
+- The GitHub production health workflow checks `/health` hourly. After three failed probes it opens an issue assigned to the repository owner, then closes the issue after recovery. Set `NDR_ALERT_ASSIGNEE` to change the recipient and `NDR_HEALTH_URL` to change the HTTPS health endpoint. The workflow requires GitHub Actions, issue-write permission and a default-branch copy of the workflow. Enable GitHub notifications for the assignee. The repository layout also needs the workflow in the root `.github/workflows` directory.
 - Monitor TMS quota usage, pending writes, polling lag, database size, Blob usage and provider billing as traffic grows. Estimate cost from measured request volume, hosting charges, model usage and messaging fees.
 - Roll back to a previously verified deployment if a release fails. Check the deployment’s matching secrets and verify `/health`, operator access and synthetic TMS flows after rollback.
 
