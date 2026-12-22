@@ -13,25 +13,25 @@ import { OutcomeMonitor } from './outcomes.js';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
 const root=dirname(dirname(fileURLToPath(import.meta.url)));
-export async function createDesk({memory=false,snapshot=null,dataKey, demoOnly=false}={}) {
-if (!demoOnly && process.env.NODE_ENV==='production' && (!process.env.DATA_KEY || !process.env.OPS_TOKEN))
+export async function createDesk({memory=false,snapshot=null,dataKey, demoOnly=false,evalOnly=false,rateLimiter=null}={}) {
+if (!demoOnly && !evalOnly && process.env.NODE_ENV==='production' && (!process.env.DATA_KEY || !process.env.OPS_TOKEN))
   throw new Error('Production requires DATA_KEY and OPS_TOKEN');
-const store=new Store(process.env.DATA_DIR || join(root,'.data'),dataKey,{memory,snapshot,stableIds:demoOnly});
+const store=new Store(process.env.DATA_DIR || join(root,'.data'),dataKey,{memory,snapshot,stableIds:demoOnly || evalOnly});
 const mock=new MockTms(store), demoTenant=store.registerTenant('mock','local-demo-v1');
 const clients=new Map();
 function clientFor(id) {
   if (!clients.has(id)) {
     const tenant=store.tenant(id);
     if (!tenant) throw new Error('Unknown tenant');
-    clients.set(id,tenant.kind==='mock' ? mock : new TmsClient(store,tenant));
+    clients.set(id,tenant.kind==='mock' ? mock : new TmsClient(store,tenant,undefined,{rateLimiter}));
   }
   return clients.get(id);
 }
 let brandConfig={};
 if (!demoOnly && process.env.BRAND_CONFIG_PATH) brandConfig=JSON.parse(readFileSync(process.env.BRAND_CONFIG_PATH,'utf8'));
-const gateway=new Gateway(store,clientFor,demoOnly?{url:'',secret:'',base:'https://example.invalid'}:undefined);
+const gateway=new Gateway(store,clientFor,(demoOnly || evalOnly)?{url:'',secret:'',base:'https://example.invalid'}:undefined);
 const service=new ConversationService(store,clientFor,{brandConfig,gateway:!!gateway.url,aiEnabled:!demoOnly});
-const realTenant=!demoOnly && process.env.TMS_API_KEY ? store.registerTenant('remote',process.env.TMS_API_KEY) : null;
+const realTenant=!demoOnly && !evalOnly && process.env.TMS_API_KEY ? store.registerTenant('remote',process.env.TMS_API_KEY) : null;
 const evalEnabled=!demoOnly && process.env.ENABLE_EVAL_HOOKS==='true';
 const port=Number(process.env.PORT || 3000), host=process.env.HOST || '127.0.0.1';
 const opsToken=process.env.OPS_TOKEN || '';
@@ -58,7 +58,7 @@ async function seedDemo() {
     } else if (ndr.awb==='DEMO100005') await service.takeover(id,true);
   }
 }
-if (!realTenant && !snapshot) await seedDemo();
+if (!realTenant && !snapshot && !evalOnly) await seedDemo();
 
 function equal(a,b) {
   const x=Buffer.from(a),y=Buffer.from(b);

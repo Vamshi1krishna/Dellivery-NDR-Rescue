@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "description": "Multilingual NDR rescue desk with durable TMS write-back",
-  "engines": { "node": "24.x" },
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "build": "node scripts/prepare-vercel.js",
     "start": "node src/server.js",
@@ -13,5 +15,8 @@
     "eval": "node scripts/evaluate.js",
     "smoke:live": "node scripts/smoke-live.js",
     "audit:release": "node scripts/audit-release.js"
+  },
+  "dependencies": {
+    "@vercel/blob": "^3.0.0"
   }
 }

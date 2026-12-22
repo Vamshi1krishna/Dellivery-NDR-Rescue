@@ -8,7 +8,8 @@ const outcomeNames={reattempt:'Re-attempt scheduled',address_update:'Address upd
 const proposalNames={reattempt:'the re-attempt',address_update:'the address update',prepaid:'the switch to prepaid',rto:'the return'};
 let selected=null, pane='chat', screen='desk', pages=1, queue=[], detail=null, queueSig='', detailSig='', busy=false;
 let refreshQueued=false, queueVersion=0;
-let token=sessionStorage.getItem('dellivery-ops-token') || '';
+const tokenStorage=liveWorkspace?'dellivery-live-ops-token':'dellivery-ops-token';
+let token=sessionStorage.getItem(tokenStorage) || '';
 const node=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
 function status(s){return node('span','status '+s,statusNames[s] || s);}
 function nextAction(c){
@@ -108,7 +109,8 @@ async function loadDetail(){
   const take=$('takeover');take.lastChild.textContent=c.status==='human'?' Resume agent':' Take over';
   take.disabled=['resolved','opted_out','write_pending'].includes(c.status);
   take.classList.toggle('hidden',take.disabled);
-  $('chat-link').href='/chat/'+c.id;$('chat-link').classList.toggle('hidden',c.source==='eval');
+  $('chat-link').href=(liveWorkspace?'/live-chat/':'/chat/')+c.id;
+  $('chat-link').classList.toggle('hidden',c.source==='eval' && !liveWorkspace);
   $('human-tools').classList.toggle('hidden',c.status!=='human');
   renderMessages(c.messages);renderTimeline(c.timeline);showPane();
 }
@@ -211,8 +213,8 @@ $('action-form').onsubmit=e=>{
 };
 $('login-form').onsubmit=async e=>{
   e.preventDefault();token=$('token').value;
-  try{await api('/api/ops/metrics');sessionStorage.setItem('dellivery-ops-token',token);$('login-dialog').close();$('token').value='';$('login-error').textContent='';await brands();await refresh();}
+  try{await api('/api/ops/metrics');sessionStorage.setItem(tokenStorage,token);$('login-dialog').close();$('token').value='';$('login-error').textContent='';await brands();await refresh();}
   catch{$('login-error').textContent='Access token was not accepted.';}
 };
 void brands().catch(()=>{});void refresh();
-setInterval(()=>{if(!document.hidden && !$('login-dialog').open)void refresh();},5000);
+setInterval(()=>{if(!document.hidden && !$('login-dialog').open)void refresh();},liveWorkspace?20000:5000);

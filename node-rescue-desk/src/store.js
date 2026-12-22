@@ -4,6 +4,10 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 export const hash = value => createHash('sha256').update(String(value)).digest('hex');
+export function stableConversationId(tenant,ndrId) {
+  const h=hash(tenant+':'+ndrId);
+  return `${h.slice(0,8)}-${h.slice(8,12)}-4${h.slice(13,16)}-8${h.slice(17,20)}-${h.slice(20,32)}`;
+}
 export const iso = (time = Date.now()) => new Date(time).toISOString();
 
 export class Store {
@@ -119,8 +123,7 @@ export class Store {
     return row && { id: row.id, kind: row.kind, secret: this.open(row.secret) };
   }
   createConversation(tenant, ndr, state, language, status = 'active', now = Date.now()) {
-    const h = this.stableIds ? hash(tenant + ':' + ndr.ndr_id) : null;
-    const id = h ? `${h.slice(0,8)}-${h.slice(8,12)}-4${h.slice(13,16)}-8${h.slice(17,20)}-${h.slice(20,32)}` : randomUUID();
+    const id = this.stableIds ? stableConversationId(tenant,ndr.ndr_id) : randomUUID();
     const contact = this.contactIdentity(tenant,ndr);
     const at = iso(now);
     this.db.prepare(`INSERT OR IGNORE INTO conversations

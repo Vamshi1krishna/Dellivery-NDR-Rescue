@@ -30,4 +30,4 @@ $('chat-form').onsubmit=async e=>{
   }catch{$('chat-foot').textContent='Message could not be sent. Please try again.';}
   finally{button.disabled=false;}
 };
-void load();setInterval(()=>{if(!document.hidden)void load().catch(()=>{});},3000);
+void load();setInterval(()=>{if(!document.hidden)void load().catch(()=>{});},liveCustomer?12000:3000);

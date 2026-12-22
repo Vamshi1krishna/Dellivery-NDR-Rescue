@@ -37,7 +37,7 @@ function environment(){
     getElementById:id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);},
     createElement:tag=>new Element(tag),hidden:false
   };
-  const context=vm.createContext({document,sessionStorage:{getItem:()=>'',setItem:()=>{}},
+  const context=vm.createContext({document,liveWorkspace:false,sessionStorage:{getItem:()=>'',setItem:()=>{}},
     fetch:()=>new Promise(()=>{}),deskFetch:(...args)=>context.fetch(...args),setInterval:()=>0,setTimeout:()=>0,clearTimeout:()=>{},
     matchMedia:()=>({matches:false}),URLSearchParams,Intl,Date,Option:Element});
   vm.runInContext(script,context);
@@ -83,4 +83,25 @@ test('responsive layout and essential controls are present in source',()=>{
   assert.match(css,/@media\(max-width:860px\)/);
   assert.match(css,/@media\(max-width:620px\)/);
   assert.match(css,/prefers-reduced-motion:reduce/);
+});
+
+test('hosted demo keeps reset in the footer without a top banner',async()=>{
+  const transport=readFileSync(join(root,'public/transport.js'),'utf8');
+  const footer=new Element('footer'), storage=new Map([['dellivery-synthetic-state-v1','snapshot']]);
+  let ready, prepended=false, reloaded=false;
+  const document={
+    addEventListener:(event,fn)=>{if(event==='DOMContentLoaded') ready=fn;},
+    getElementById:()=>null,querySelector:selector=>selector==='.page-footer'?footer:null,
+    createElement:tag=>new Element(tag),body:{prepend:()=>{prepended=true;}}
+  };
+  const context=vm.createContext({document,navigator:{},
+    location:{hostname:'example.vercel.app',pathname:'/',reload:()=>{reloaded=true;}},
+    localStorage:{getItem:key=>storage.get(key),removeItem:key=>storage.delete(key)}});
+  vm.runInContext(transport,context); ready();
+  assert.equal(prepended,false);
+  const reset=footer.children[0];
+  assert.equal(reset.textContent,'Reset demo');
+  await reset.onclick();
+  assert.equal(storage.has('dellivery-synthetic-state-v1'),false);
+  assert.equal(reloaded,true);
 });

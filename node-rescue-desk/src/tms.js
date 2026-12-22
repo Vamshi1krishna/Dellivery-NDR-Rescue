@@ -20,8 +20,9 @@ export class TmsError extends Error {
 }
 const paths = { reattempt:'reattempt', address_update:'address', prepaid:'payment-mode', rto:'rto', opt_out:'opt-out' };
 export class TmsClient {
-  constructor(store, tenant, base = process.env.TMS_BASE_URL || 'https://d2fx6o52qv8n2b.cloudfront.net') {
+  constructor(store, tenant, base = process.env.TMS_BASE_URL || 'https://d2fx6o52qv8n2b.cloudfront.net', {rateLimiter=null}={}) {
     this.store=store; this.tenant=tenant; this.base=base.replace(/\/$/,'');
+    this.rateLimiter=rateLimiter;
     this.rateId=hash('remote:' + tenant.secret);
   }
   async request(path, {method='GET',body,key,background=false,beforeSend=null} = {}) {
@@ -29,7 +30,7 @@ export class TmsClient {
     if (write && !key) throw new TmsError('idempotency_required');
     for (let attempt=0; attempt<5; attempt++) {
       let wait;
-      while ((wait=this.store.reserveRate(this.rateId,background)) > 0) await sleep(wait);
+      while ((wait=await (this.rateLimiter ? this.rateLimiter(this.rateId,background) : this.store.reserveRate(this.rateId,background))) > 0) await sleep(wait);
       if (beforeSend && !beforeSend()) throw new TmsError('suppressed');
       try {
         const response = await fetch(this.base + path, {

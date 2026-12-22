@@ -17,9 +17,15 @@ No API keys or external services are needed for the demo. The local database and
 
 ## Vercel submission demo
 
-The Vercel adapter runs the same desk and conversation policy against six synthetic shipments. Each browser carries an encrypted, authenticated snapshot of its own demo session. The reset control clears that session. The hosted demo disables external model calls, messaging, real TMS access and evaluation hooks. Reminders run on requests while the desk is open.
+The public Vercel landing page runs the desk against six synthetic shipments. Each browser carries an encrypted, authenticated snapshot of its own demo session. The reset control clears that session. The demo does not send messages or access real customer data.
 
-The Vercel build generates `server/demo-key` outside the public directory. Keep that file out of Git. To preserve demo sessions across deployments, set `DESK_DEMO_KEY` to a 32-byte hex secret in the Vercel environment. Configure a separate durable service and worker deployment for real TMS traffic and the test hooks described below. Never enter real customer details in the public demo.
+The protected `/ops` workspace shows conversations started through the live hooks, including filters, takeover, timelines and customer chat links at `/live-chat/{id}`. Set `OPS_LIVE_TOKEN` to a strong secret to unlock it. The live hooks use encrypted private Vercel Blob storage, compare-and-swap leases and a checkpointed outbox. They reconcile ambiguous TMS writes before retrying. The workspace index can be rebuilt in pages using authenticated `POST /api/ops-live/reindex` with `{"cursor":null}`, then the returned cursor until it is null.
+
+For Vercel, configure `EVAL_DATA_KEY` as a stable 32-byte hex secret, connect a private Blob store, set `ENABLE_EVAL_HOOKS=true` for the test deployment, and set `CRON_SECRET` for the maintenance schedule. The schedule checks for one reminder and later handoff after silence every 15 minutes. Scheduling may be delayed by the hosting plan. The public demo remains synthetic. Never enter real customer details in it.
+
+To ingest an actual sandbox feed, set `TMS_API_KEY` as a Vercel secret and `ENABLE_TMS_POLL=true`. The scheduled worker pages through open NDRs, checkpoints its position and shares the TMS rate budget. New cases appear in the protected workspace for an operator to share their customer chat links. The first chat open records contact. The poller processes up to 40 new cases per run and resumes on the next run. The standalone server also supports the signed messaging gateway described below.
+
+The build generates `server/demo-key` outside the public directory. Keep that file out of Git. To preserve demo sessions across deployments, set `DESK_DEMO_KEY` to a 32-byte hex secret in the Vercel environment.
 
 ## Connect the sandbox
 
@@ -54,7 +60,7 @@ Content-Type: application/json
 
 The response contains messages with text fields. A complete proposal is confirmed by the customer before the TMS write. A successful write is reflected in the reply. STOP is processed immediately. If a write remains unavailable after retries, the desk retains it in the durable queue for recovery.
 
-The hooks are disabled by default. Enable them only on the test deployment.
+The hooks are disabled by default. Enable them only on the test deployment. On Vercel, run `node scripts/smoke-hosted.js` to verify the public hooks against fresh synthetic sandbox tenants. Set `APP_URL` to test another deployment.
 
 ## Architecture
 
