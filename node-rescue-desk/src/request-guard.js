@@ -3,7 +3,7 @@ import { StoreConflict } from './vercel-blob-store.js';
 
 const limits={
   'eval-start':{ip:120},'eval-message':{ip:600,resource:120},
-  'customer-read':{ip:180,resource:120},'customer-message':{ip:90,resource:60}
+  'customer-read':{ip:180,resource:120},'customer-message':{ip:90,resource:60},'ops-login':{ip:10}
 };
 const WINDOW=60000, SHARDS=32, SHARD_LIMIT=800, MAX_ENTRIES=512;
 

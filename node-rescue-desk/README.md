@@ -34,6 +34,16 @@ No API keys or external services are needed for the demo. The local database and
 
 The standalone server loads `.env` from the current working directory. Existing environment variables take precedence. Run commands from this project directory and keep `.env` private.
 
+## Security and launch checks
+
+Operator sign-in uses an HttpOnly, SameSite cookie with a 30-minute idle expiry and an eight-hour absolute limit. Sessions refresh near expiry and are revoked on sign-out. The configured operator secret remains available for authorized automation. Customer links grant access to one signed conversation.
+
+Optional OpenAI arbitration runs only in the standalone server when a key and budget prices are configured. It receives categorical features, has an eight-second timeout and a 64-token output limit, and falls back to the local policy. Authorized operators can inspect daily usage at `GET /api/ops/ai-usage`.
+
+Operators can remove chat content after pending work settles. The desk retains keyed suppression and deduplication markers. TMS records, backups and hosting logs need separate retention handling.
+
+See [launch security and operations](docs/launch-security.md) for configuration, monitoring, rollback and remaining launch checks. The public [privacy notice](public/privacy.html) and [terms](public/terms.html) describe the current demo and workspace. Have the responsible organization review them before live use.
+
 ## Vercel submission demo
 
 <details>

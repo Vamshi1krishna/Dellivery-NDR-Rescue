@@ -8,8 +8,11 @@ const outcomeNames={reattempt:'Re-attempt scheduled',address_update:'Address upd
 const proposalNames={reattempt:'the re-attempt',address_update:'the address update',prepaid:'the switch to prepaid',rto:'the return'};
 let selected=null, pane='chat', screen='desk', pages=1, queue=[], detail=null, queueSig='', detailSig='', busy=false;
 let refreshQueued=false, queueVersion=0;
-const tokenStorage=liveWorkspace?'dellivery-live-ops-token':'dellivery-ops-token';
-let token=sessionStorage.getItem(tokenStorage) || '';
+// Remove tokens stored by older versions. Operator sessions now use HttpOnly cookies.
+try {
+  sessionStorage.removeItem?.('dellivery-live-ops-token');
+  sessionStorage.removeItem?.('dellivery-ops-token');
+} catch {}
 const node=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
 function status(s){return node('span','status '+s,statusNames[s] || s);}
 function nextAction(c){
@@ -25,8 +28,14 @@ function time(s){return s ? new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolk
 function titleCase(s){return String(s).replaceAll('_',' ').toLowerCase().replace(/^./,c=>c.toUpperCase());}
 function notice(text){$('notice').textContent=text;$('notice').classList.toggle('hidden',!text);}
 async function api(path,options={}){
-  const r=await deskFetch(path,{...options,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{}),...options.headers}});
-  if(r.status===401){if(!$('login-dialog').open)$('login-dialog').showModal();throw new Error('Operations sign-in required');}
+  const r=await deskFetch(path,{...options,headers:{'Content-Type':'application/json',...options.headers}});
+  if(r.status===401){
+    queue=[];selected=null;detail=null;queueSig='';detailSig='';renderQueue();
+    $('detail').classList.add('hidden');$('empty-detail').classList.remove('hidden');
+    $('messages').replaceChildren();$('timeline').replaceChildren();$('activity-list').replaceChildren();
+    for(const id of ['m-contacted','m-resolved','m-rescued','m-time','m-cost'])$(id).textContent='–';
+    if(!$('login-dialog').open)$('login-dialog').showModal();throw new Error('Operations sign-in required');
+  }
   const data=await r.json();
   if(!r.ok)throw new Error(data.error || 'Request failed');
   return data;
@@ -111,6 +120,7 @@ async function loadDetail(){
   take.classList.toggle('hidden',take.disabled);
   $('chat-link').href=c.chat_token?(liveWorkspace?'/live-chat/':'/chat/')+c.chat_token:'#';
   $('chat-link').classList.toggle('hidden',!c.chat_token || (c.source==='eval' && !liveWorkspace));
+  $('erase-case').classList.toggle('hidden',!!c.erased);
   $('human-tools').classList.toggle('hidden',c.status!=='human');
   renderMessages(c.messages);renderTimeline(c.timeline);showPane();
 }
@@ -160,7 +170,10 @@ function switchScreen(){
 async function refresh(){
   if(busy){refreshQueued=true;return;}busy=true;
   try{await metrics();if(screen==='desk'){if(await loadQueue()!==false)await loadDetail();}else await activity();}
-  catch(e){if(e.message!=='Operations sign-in required')notice(e.message);}
+  catch(e){if(e.message!=='Operations sign-in required'){
+    notice(e.message || 'Unable to load the desk. Please retry.');
+    if(!queue.length)$('queue-footer-text').textContent='Unable to load shipments. Select Refresh to retry.';
+  }}
   finally{busy=false;if(refreshQueued){refreshQueued=false;void refresh();}}
 }
 async function action(fn){
@@ -189,6 +202,10 @@ $('search').oninput=()=>{clearTimeout(debounce);debounce=setTimeout(resetQueue,2
 $('back-to-queue').onclick=()=>{$('queue-panel').focus({preventScroll:true});$('queue-panel').scrollIntoView({behavior:scrollBehavior(),block:'start'});};
 $('more').onclick=()=>{pages++;void refresh();};
 $('takeover').onclick=()=>action(()=>post('/api/ops/conversations/'+selected+'/takeover',{enabled:detail.status!=='human'}));
+$('erase-case').onclick=()=>{
+  const confirmation=prompt('Remove this chat’s data and block further outreach for this contact? TMS records and backups remain unchanged. Type ERASE to continue.');
+  if(confirmation==='ERASE')void action(()=>post('/api/ops/conversations/'+selected+'/erase',{confirmation}));
+};
 $('human-form').onsubmit=e=>{e.preventDefault();const text=$('human-text').value;void action(async()=>{
   await post('/api/ops/conversations/'+selected+'/messages',{text});$('human-text').value='';});};
 $('action-toggle').onclick=()=>$('action-form').classList.toggle('hidden');
@@ -212,9 +229,25 @@ $('action-form').onsubmit=e=>{
   void action(async()=>{await post('/api/ops/conversations/'+selected+'/actions',{kind,payload});$('action-form').classList.add('hidden');});
 };
 $('login-form').onsubmit=async e=>{
-  e.preventDefault();token=$('token').value;
-  try{await api('/api/ops/metrics');sessionStorage.setItem(tokenStorage,token);$('login-dialog').close();$('token').value='';$('login-error').textContent='';await brands();await refresh();}
-  catch{$('login-error').textContent='Access token was not accepted.';}
+  e.preventDefault();
+  try{
+    const r=await deskFetch('/api/ops/session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:$('token').value})});
+    if(!r.ok)throw new Error();
+    $('login-dialog').close();$('token').value='';$('login-error').textContent='';
+    if(!liveWorkspace)$('local-signout').classList.remove('hidden');
+    await brands();await refresh();
+  }catch{$('token').value='';$('login-error').textContent='Sign-in failed or is temporarily unavailable.';}
 };
+globalThis.endOpsSession=async()=>{
+  try {
+    const r=await deskFetch('/api/ops/session',{method:'DELETE',headers:{'Content-Type':'application/json'}});
+    if(!r.ok)throw new Error();
+    location.reload();
+  }catch{notice('Sign-out failed. Please try again.');}
+};
+$('local-signout').onclick=()=>void globalThis.endOpsSession();
+if(!liveWorkspace && (typeof hostedDesk==='undefined' || !hostedDesk)){
+  void deskFetch('/api/ops/session').then(r=>{if(r.ok)$('local-signout').classList.remove('hidden');}).catch(()=>{});
+}
 void brands().catch(()=>{});void refresh();
 setInterval(()=>{if(!document.hidden && !$('login-dialog').open)void refresh();},liveWorkspace?20000:5000);

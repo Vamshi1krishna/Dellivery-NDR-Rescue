@@ -1,4 +1,5 @@
 import { detectLanguage, signals, parseAddress, say, validDateChoice } from './language.js';
+import { AiBudget, arbitrateIntent } from './ai-budget.js';
 
 const actionNames = {
   reattempt:{en:'another delivery attempt',hi:'दोबारा डिलीवरी',hinglish:'dobara delivery',ta:'மீண்டும் டெலிவரி'},
@@ -19,31 +20,6 @@ function describe(kind,payload,lang) {
   return name;
 }
 
-// The model sees categorical features only. Raw customer text, addresses, phone numbers,
-// AWBs and tenant keys never leave the local policy layer.
-async function arbitrate(features, candidates, reason) {
-  if (!process.env.OPENAI_API_KEY || !candidates.length) return null;
-  try {
-    const response=await fetch('https://api.openai.com/v1/chat/completions',{
-      method:'POST',headers:{Authorization:'Bearer '+process.env.OPENAI_API_KEY,'Content-Type':'application/json'},
-      body:JSON.stringify({
-        model:process.env.OPENAI_MODEL || 'gpt-4.1-mini',temperature:0,
-        messages:[
-          {role:'system',content:'Choose the most appropriate delivery intent from the supplied candidates, or clarify. Return JSON with a single intent field. Features are categorical and contain no customer text.'},
-          {role:'user',content:JSON.stringify({features,candidates,reason})}
-        ],
-        response_format:{type:'json_schema',json_schema:{name:'intent',strict:true,schema:{
-          type:'object',properties:{intent:{type:'string',enum:[...candidates,'clarify']}},
-          required:['intent'],additionalProperties:false
-        }}}
-      }),signal:AbortSignal.timeout(8000)
-    });
-    if (!response.ok) return null;
-    const result=JSON.parse((await response.json()).choices[0].message.content).intent;
-    return candidates.includes(result) || result==='clarify' ? result : null;
-  } catch { return null; }
-}
-
 export class ConversationService {
   constructor(store, clientFor, {now=()=>Date.now(),brandConfig={},gateway=false,aiEnabled=true}={}) {
     this.store=store; this.clientFor=clientFor; this.now=now; this.brandConfig=brandConfig;
@@ -54,6 +30,10 @@ export class ConversationService {
     const task=previous.catch(()=>{}).then(fn);
     this.locks.set(id,task);
     try { return await task; } finally { if (this.locks.get(id)===task) this.locks.delete(id); }
+  }
+  async erase(id,confirmation) {
+    if (confirmation!=='ERASE') throw Object.assign(new Error('Confirmation required'),{http:400});
+    return this.locked(id,()=>this.store.eraseContent(id));
   }
   policy(c) {
     const p=this.brandConfig[c.brand] || {};
@@ -106,6 +86,7 @@ export class ConversationService {
     return valid.includes(language) && allowed.includes(language) ? language : (allowed[0] || 'en');
   }
   async message(id,input,{receiptId=null}={}) {
+    if (this.store.get(id)?.state.erased) return [];
     const text=String(input || '').trim().slice(0,4000);
     if (!text) throw new Error('Empty message');
     const incoming=signals(text,this.now());
@@ -227,8 +208,9 @@ export class ConversationService {
       if (!candidates.length && f.yes && c.reason==='COD_NOT_READY') candidates.push('prepaid');
       if (!candidates.length && f.address) return reply('address',{clarify:true});
       let kind=candidates.length===1 ? candidates[0] : null;
-      if (candidates.length && this.aiEnabled) {
-        const decision=await arbitrate({hasDay:!!f.day,hasSlot:!!f.slot,hasAddress:addressData,
+      if (candidates.length && this.aiEnabled && process.env.OPENAI_API_KEY) {
+        this.aiBudget ||= new AiBudget(this.store);
+        const decision=await arbitrateIntent(this.aiBudget,c.tenant,c.id,{hasDay:!!f.day,hasSlot:!!f.slot,hasAddress:addressData,
           requestsReturn:f.rto,requestsOnline:f.prepaid},candidates,
           ['CUSTOMER_NOT_REACHABLE','ADDRESS_ISSUE','COD_NOT_READY','CUSTOMER_REFUSED','FUTURE_DELIVERY_REQUESTED'].includes(c.reason)?c.reason:'OTHER');
         if (this.store.optedOut(c.tenant,c.contact_hash)) return [];

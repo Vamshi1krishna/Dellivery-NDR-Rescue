@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { operatorSessions } from './operator-session.js';
 
 function reply(res,status,body,retryAfter) {
   res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',
@@ -27,14 +28,16 @@ export function matches(value,secret) {
 }
 function failure(res,e) {
   const status=e.http || (e instanceof SyntaxError?400:503);
-  return reply(res,status,{error:status===404?'Not found':status===400?'Invalid JSON':status===409?'Contact opted out':'Request could not be completed'});
+  return reply(res,status,{error:status===404?'Not found':status===400?'Invalid request':status===409?'Contact opted out or work is still in progress':'Request could not be completed'});
 }
 export function workspaceHandler(service,token) {
+  const sessions=operatorSessions(service?.operatorStore,token,{guard:service?.requestGuard});
   return async (req,res)=>{
     if (!service || !token || token.length<16) return reply(res,503,{error:'Live workspace is not configured'});
-    if (!matches(req.headers.authorization,token)) return reply(res,401,{error:'Operations sign-in required'});
     const url=new URL(req.url,'http://localhost'), q=Object.fromEntries(url.searchParams);
     let route=q.route || url.pathname.replace(/^\/api\/ops-live/,'');
+    if (route==='/session') return sessions.handle(req,res);
+    if (!(await sessions.authorized(req,res))) return reply(res,401,{error:'Operations sign-in required'});
     if (route==='/reindex') {
       if (req.method!=='POST') return reply(res,405,{error:'Method not allowed'});
       try { const body=await json(req); return reply(res,200,await service.reindex(body?.cursor)); }
@@ -45,9 +48,9 @@ export function workspaceHandler(service,token) {
       try { return reply(res,200,await service.maintenance()); }
       catch (e) { return failure(res,e); }
     }
-    if (!/^\/(?:metrics|brands|activity|conversations(?:\/[a-f0-9-]{36}(?:\/(?:takeover|messages|actions))?)?)$/.test(route))
+    if (!/^\/(?:metrics|brands|activity|conversations(?:\/[a-f0-9-]{36}(?:\/(?:takeover|messages|actions|erase))?)?)$/.test(route))
       return reply(res,404,{error:'Not found'});
-    const action=/\/(takeover|messages|actions)$/.test(route);
+    const action=/\/(takeover|messages|actions|erase)$/.test(route);
     if ((action && req.method!=='POST') || (!action && req.method!=='GET'))
       return reply(res,405,{error:'Method not allowed'});
     try { return reply(res,200,await service.workspace(route,q,action?await json(req):{})); }

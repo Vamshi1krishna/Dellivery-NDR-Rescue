@@ -28,7 +28,9 @@ for (const path of files) {
   const bytes=readFileSync(path);
   // The sole release image is a locally captured, synthetic desk screenshot.
   // Reject metadata chunks and trailing data so the image cannot carry text.
-  if (path==='docs/desk-preview.png') {
+  if (path==='docs/desk-preview.png' || path==='public/share-preview.png') {
+    if (path==='public/share-preview.png' && !bytes.equals(readFileSync('docs/desk-preview.png')))
+      findings.push({path,rule:'social preview differs from reviewed screenshot'});
     const signature=Buffer.from([137,80,78,71,13,10,26,10]);
     let offset=8, header=false, data=false, end=false, valid=bytes.subarray(0,8).equals(signature);
     while (valid && offset+12<=bytes.length && !end) {

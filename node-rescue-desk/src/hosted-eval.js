@@ -7,6 +7,7 @@ import { hash, stableConversationId } from './store.js';
 import { StoreConflict } from './vercel-blob-store.js';
 import { issueChatCapability, readChatCapability } from './chat-capability.js';
 import { createRequestGuard } from './request-guard.js';
+import { blobOperatorStore } from './operator-session.js';
 
 const MAX_SNAPSHOT=2*1024*1024;
 const derive=(key,label)=>createHmac('sha256',key).update(label).digest();
@@ -75,7 +76,7 @@ export function hostedEvalService(backend,secret,{messageBudgetMs=6000}={}) {
     if (!c || !['eval','poll'].includes(c.state.source)) throw Object.assign(new Error('Not found'),{http:404});
     const contacted=!!desk.store.db.prepare("SELECT 1 FROM events WHERE conversation_id=? AND kind='contacted'").get(id);
     const pendingDue=desk.store.db.prepare("SELECT min(max(due,lease)) AS due FROM operations WHERE conversation_id=? AND status='pending'").get(id).due;
-    return {id:c.id,awb:c.awb,brand:c.brand,reason:c.reason,language:c.language,status:c.status,
+    return {id:c.id,awb:c.awb,brand:c.brand,reason:c.reason,language:c.language,status:c.status,erased:!!c.state.erased,
       outcome:c.outcome,created_at:c.created_at,updated_at:c.updated_at,resolved_at:c.resolved_at,
       source:c.state.source,pending:c.state.pending?.kind || null,contacted,rev,
       maintenance_due:pendingDue ?? (c.status==='active' ? (c.state.lastCustomerAt || c.state.lastAgentAt)+
@@ -264,6 +265,7 @@ export function hostedEvalService(backend,secret,{messageBudgetMs=6000}={}) {
     }
   }
   return {
+    operatorStore:blobOperatorStore(backend),
     resolveChatToken:token=>readChatCapability(token,root),
     requestGuard,
     async start(awb,apiKey) {
@@ -280,10 +282,13 @@ export function hostedEvalService(backend,secret,{messageBudgetMs=6000}={}) {
     async message(id,text) {
       const stop=signals(text).stop, deadline=Date.now()+messageBudgetMs;
       // Suppress across conversations before waiting for an in-flight turn.
-      if (stop) await readCase(id,(_desk,c)=>markOptOut(c));
+      if (stop) await readCase(id,(_desk,c)=>{
+        if (c.state.erased) throw Object.assign(new Error('Not found'),{http:404});
+        return markOptOut(c);
+      });
       return withLease(id,async desk=>{
         const c=desk.store.get(id);
-        if (!c || !['eval','poll'].includes(c.state.source)) throw Object.assign(new Error('Conversation not found'),{http:404});
+        if (!c || c.state.erased || !['eval','poll'].includes(c.state.source)) throw Object.assign(new Error('Conversation not found'),{http:404});
         const client=desk.service.clientFor(c.tenant);
         client.deadline=deadline;
         client.requestTimeoutMs=Math.min(2500,Math.max(100,Math.floor(messageBudgetMs/3)));
@@ -317,10 +322,13 @@ export function hostedEvalService(backend,secret,{messageBudgetMs=6000}={}) {
       },{deadline});
     },
     async customerView(id) {
-      const view=await readCase(id,(desk,c)=>({id:c.id,brand:c.brand,status:c.status,language:c.language,
+      const view=await readCase(id,(desk,c)=>{
+        if (c.state.erased) throw Object.assign(new Error('Not found'),{http:404});
+        return {id:c.id,brand:c.brand,status:c.status,language:c.language,
         awaiting:c.state.awaitingChannel && c.status==='handoff',
         messages:desk.store.messages(id),due:c.status==='active' &&
-        Date.now()>=(c.state.lastCustomerAt || c.state.lastAgentAt)+(c.state.reminderSent?1800000:900000)}));
+        Date.now()>=(c.state.lastCustomerAt || c.state.lastAgentAt)+(c.state.reminderSent?1800000:900000)};
+      });
       if (view.awaiting) {
         await withLease(id,async desk=>{
           const c=desk.store.get(id);
@@ -402,11 +410,17 @@ export function hostedEvalService(backend,secret,{messageBudgetMs=6000}={}) {
         }
         return {events:events.sort((a,b)=>b.at.localeCompare(a.at)).slice(0,100)};
       }
-      const m=pathname.match(/^\/conversations\/([a-f0-9-]{36})(?:\/(takeover|messages|actions))?$/);
+      const m=pathname.match(/^\/conversations\/([a-f0-9-]{36})(?:\/(takeover|messages|actions|erase))?$/);
       if (!m) throw Object.assign(new Error('Not found'),{http:404});
-      if (!m[2]) return readCase(m[1],(desk,c)=>({...summary(desk,c.id,0),chat_token:issueChatCapability(c.id,root),
+      if (!m[2]) return readCase(m[1],(desk,c)=>({...summary(desk,c.id,0),chat_token:c.state.erased?null:issueChatCapability(c.id,root),
         messages:desk.store.messages(c.id),timeline:desk.store.timeline(c.id)}));
       const result=await withLease(m[1],async desk=>{
+        if (m[2]==='erase') {
+          const c=desk.store.get(m[1]);
+          await desk.service.erase(m[1],body.confirmation);
+          await markOptOut(c);
+          return {ok:true};
+        }
         if (await suppressIfNeeded(desk,m[1])) return {suppressed:true};
         if (m[2]==='takeover') await desk.service.takeover(m[1],body.enabled===true);
         if (m[2]==='messages') await desk.service.humanMessage(m[1],body.text);

@@ -150,13 +150,14 @@ test('address corrections preserve other fields and use the explicitly supplied 
 });
 
 test('model requests contain only bounded features and never raw customer data',async()=>{
-  const x=setup(), original=globalThis.fetch, old=process.env.OPENAI_API_KEY;
+  const x=setup(), original=globalThis.fetch, old={...process.env};
   let body;
   try {
     process.env.OPENAI_API_KEY='private-model-key';
+    Object.assign(process.env,{AI_DAILY_BUDGET_INR:'100',AI_INPUT_COST_INR_PER_MILLION:'100',AI_OUTPUT_COST_INR_PER_MILLION:'100'});
     globalThis.fetch=async(_url,options)=>{
       body=options.body;
-      return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({intent:'address_update'})}}]}),
+      return new Response(JSON.stringify({choices:[{finish_reason:'stop',message:{content:JSON.stringify({intent:'address_update'})}}]}),
         {status:200,headers:{'Content-Type':'application/json'}});
     };
     const id=await x.start('DEMO100002');
@@ -167,7 +168,9 @@ test('model requests contain only bounded features and never raw customer data',
     assert.match(body,/ADDRESS_ISSUE/);
   } finally {
     globalThis.fetch=original;
-    if (old===undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY=old;
+    for (const key of ['OPENAI_API_KEY','AI_DAILY_BUDGET_INR','AI_INPUT_COST_INR_PER_MILLION','AI_OUTPUT_COST_INR_PER_MILLION']) {
+      if (old[key]===undefined) delete process.env[key]; else process.env[key]=old[key];
+    }
     x.close();
   }
 });

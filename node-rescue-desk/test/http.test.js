@@ -109,6 +109,15 @@ test('production protects operations and disables evaluation hooks',{timeout:200
       body:JSON.stringify({enabled:true})});
     assert.equal(crossOrigin.status,403);
     assert.equal((await fetch(base+'/api/eval/conversations',{method:'POST'})).status,404);
+    const login=await fetch(base+'/api/ops/session',{method:'POST',headers:{Origin:base,'Content-Type':'application/json'},
+      body:JSON.stringify({token:'test-operator-token'})});
+    assert.equal(login.status,200);
+    const cookie=login.headers.get('set-cookie').split(';')[0];
+    assert.equal((await fetch(base+'/api/ops/metrics',{headers:{Cookie:cookie}})).status,200);
+    assert.equal((await fetch(base+'/api/ops/conversations/'+id+'/takeover',{method:'POST',
+      headers:{Cookie:cookie,Origin:'https://untrusted.example','Content-Type':'application/json'},body:'{"enabled":true}'})).status,403);
+    assert.equal((await fetch(base+'/api/ops/session',{method:'DELETE',headers:{Cookie:cookie,Origin:base}})).status,200);
+    assert.equal((await fetch(base+'/api/ops/metrics',{headers:{Cookie:cookie}})).status,401);
   } finally {
     if (child.exitCode===null) {child.kill();await new Promise(resolve=>child.once('exit',resolve));}
     rmSync(dir,{recursive:true,force:true});

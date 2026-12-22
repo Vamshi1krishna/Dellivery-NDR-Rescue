@@ -27,6 +27,7 @@ export class Store {
       PRAGMA journal_mode = WAL;
       PRAGMA busy_timeout = 5000;
       PRAGMA foreign_keys = ON;
+      PRAGMA secure_delete = ON;
       CREATE TABLE IF NOT EXISTS tenants(id TEXT PRIMARY KEY, kind TEXT NOT NULL, secret TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS conversations(
         id TEXT PRIMARY KEY, tenant TEXT NOT NULL REFERENCES tenants(id), awb TEXT NOT NULL,
@@ -135,7 +136,39 @@ export class Store {
   unpack(row) { return row && { ...row, state: this.open(row.state) }; }
   get(id) { return this.unpack(this.db.prepare('SELECT * FROM conversations WHERE id=?').get(id)); }
   byNdr(tenant, ndrId) {
-    return this.unpack(this.db.prepare('SELECT * FROM conversations WHERE tenant=? AND ndr_id=?').get(tenant, ndrId));
+    const query=this.db.prepare('SELECT * FROM conversations WHERE tenant=? AND ndr_id=?');
+    return this.unpack(query.get(tenant,ndrId) || query.get(tenant,'erased:'+this.fingerprint('ndr:'+tenant+':'+ndrId)));
+  }
+  // Remove chat content while retaining keyed suppression and deduplication markers.
+  eraseContent(id) {
+    const result=this.transaction(()=>{
+      const c=this.get(id);
+      if (!c) throw Object.assign(new Error('Conversation not found'),{http:404});
+      if (c.state.erased) return;
+      const pending=this.db.prepare(`SELECT 1 FROM operations WHERE conversation_id=? AND
+        (status='pending' OR (status='failed' AND dispatched=1))`).get(id);
+      const sending=this.db.prepare("SELECT 1 FROM deliveries WHERE conversation_id=? AND status='sending'").get(id);
+      const inbox=this.db.prepare("SELECT 1 FROM channel_inbox WHERE conversation_id=? AND status='processing'").get(id);
+      const watching=this.db.prepare('SELECT 1 FROM outcome_watch WHERE conversation_id=? AND lease>?').get(id,Date.now());
+      if (pending || sending || inbox || watching) throw Object.assign(new Error('Work is still in progress'),{http:409});
+      this.suppressContact(c);
+      this.db.prepare('DELETE FROM received_messages WHERE message_id IN (SELECT id FROM messages WHERE conversation_id=?)').run(id);
+      this.db.prepare('DELETE FROM messages WHERE conversation_id=?').run(id);
+      this.db.prepare('DELETE FROM operations WHERE conversation_id=?').run(id);
+      this.db.prepare('DELETE FROM deliveries WHERE conversation_id=?').run(id);
+      this.db.prepare("UPDATE channel_inbox SET status='done',payload=?,lease=0 WHERE conversation_id=?").run(this.seal(null),id);
+      this.db.prepare('DELETE FROM outcome_watch WHERE conversation_id=?').run(id);
+      this.db.prepare('UPDATE events SET detail=? WHERE conversation_id=?').run(this.seal({}),id);
+      const awb='erased:'+this.fingerprint('awb:'+c.tenant+':'+c.awb);
+      const ndr='erased:'+this.fingerprint('ndr:'+c.tenant+':'+c.ndr_id);
+      this.db.prepare(`UPDATE conversations SET awb=?,ndr_id=?,brand='Erased',reason='OTHER',language='en',
+        status='opted_out',outcome=NULL,resolved_at=NULL,state=?,updated_at=? WHERE id=?`)
+        .run(awb,ndr,this.seal({source:c.state.source,erased:true,pending:null,draft:{}}),iso(),id);
+      this.event(id,'data_erased');
+    });
+    // Best effort for local WAL files. Backups require their own retention policy.
+    try { this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } catch {}
+    return result;
   }
   save(c, now = Date.now()) {
     const persist=()=>{
@@ -205,6 +238,7 @@ export class Store {
       .run(tenant,page);
   }
   watchOutcome(c, now=Date.now()) {
+    if (c.state.erased) return;
     const jitter=parseInt(hash(c.awb).slice(0,6),16)%60000;
     this.db.prepare(`INSERT OR IGNORE INTO outcome_watch(tenant,awb,conversation_id,first_seen,due)
       VALUES (?,?,?,?,?)`).run(c.tenant,c.awb,c.id,now,now+30*60000+jitter);

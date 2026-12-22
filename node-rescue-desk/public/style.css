@@ -282,3 +282,8 @@ dialog p{color:var(--muted)}
 @media(prefers-reduced-motion:reduce){
   *,*:before,*:after{scroll-behavior:auto!important}
 }
+.legal-links{display:flex;gap:14px;flex-wrap:wrap;padding:0 20px 16px;font-size:13px}
+.page-footer a,.legal-links a,.policy-page a{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.policy-page{max-width:760px;margin:32px auto;padding:24px;line-height:1.65}
+.policy-page h1{font-size:clamp(30px,6vw,44px)}
+.policy-page h2{font-size:22px;margin-top:24px}

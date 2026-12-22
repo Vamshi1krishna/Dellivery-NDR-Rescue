@@ -125,6 +125,13 @@ test('hosted conversations survive instance changes, concurrent starts and lost 
     const [first,second]=await Promise.all([one.message(id,'Yes, correct'),two.message(id,'Yes, correct')]);
     assert.equal(writes,1); assert.ok(ship.next_attempt);
     assert.ok(first.messages.length || second.messages.length);
+    await assert.rejects(one.workspace('/conversations/'+id+'/erase',{}, {confirmation:'no'}));
+    await one.workspace('/conversations/'+id+'/erase',{}, {confirmation:'ERASE'});
+    const erased=await two.workspace('/conversations/'+id);
+    assert.equal(erased.erased,true);assert.equal(erased.chat_token,null);assert.equal(erased.messages.length,0);
+    await assert.rejects(two.customerView(id),e=>e.http===404);
+    await assert.rejects(two.message(id,'STOP'),e=>e.http===404);
+    assert.equal((await one.start('TEST100',key)).messages.length,0);assert.equal(writes,1);
     for (const row of backend.rows.values()) {
       assert.equal(row.bytes.includes(Buffer.from(key)),false);
       assert.equal(row.bytes.includes(Buffer.from('9999999999')),false);

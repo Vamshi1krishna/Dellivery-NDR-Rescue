@@ -12,6 +12,7 @@
     "ndr-maintenance": { "path": "/api/maintenance", "requestMethod": "GET", "schedule": "*/15 * * * *" }
   },
   "rewrites": [
+    { "source": "/health", "destination": "/api/health" },
     { "source": "/api/eval/conversations", "destination": "/api/eval?route=start" },
     { "source": "/api/eval/conversations/:id/messages", "destination": "/api/eval?route=message&id=:id" },
     { "source": "/api/ops-live/:resource", "destination": "/api/ops-live?route=/:resource" },
@@ -33,6 +34,9 @@
         { "key": "Referrer-Policy", "value": "no-referrer" },
         { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" }
       ]
-    }
+    },
+    { "source": "/ops", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }] },
+    { "source": "/chat/:id", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }] },
+    { "source": "/live-chat/:id", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }] }
   ]
 }
