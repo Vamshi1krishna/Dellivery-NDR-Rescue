@@ -31,7 +31,7 @@ function failure(res,e) {
 }
 export function workspaceHandler(service,token) {
   return async (req,res)=>{
-    if (!service || !token) return reply(res,503,{error:'Live workspace is not configured'});
+    if (!service || !token || token.length<16) return reply(res,503,{error:'Live workspace is not configured'});
     if (!matches(req.headers.authorization,token)) return reply(res,401,{error:'Operations sign-in required'});
     const url=new URL(req.url,'http://localhost'), q=Object.fromEntries(url.searchParams);
     let route=q.route || url.pathname.replace(/^\/api\/ops-live/,'');

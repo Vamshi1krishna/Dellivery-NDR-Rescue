@@ -17,13 +17,15 @@ The supplied 300-conversation pack was run locally with the deterministic policy
 
 These are results on the supplied, relatively templated sample. The harness uses a fixed Monday in IST and a local serviceability check. It does not establish real-world delivery success or model accuracy.
 
+The latest local run produced 183 confirmed rescue actions. For an illustrative total cost of ₹137.25, the cost per rescue action is ₹137.25 / 183 = **₹0.75**. Replace the assumed cost with measured channel, model and infrastructure costs. A confirmed action can still end in RTO.
+
 Run the harness with the private sample file from the pilot pack.
 
 ~~~sh
 npm run eval -- /path/to/sample_conversations.jsonl
 ~~~
 
-Set `EVAL_COST_INR` to the total measured or estimated cost of the run to calculate cost per rescue action. The harness reports failures by sample ID and does not print customer text.
+Set `EVAL_COST_INR` to the total measured or estimated cost of the run to calculate cost per rescue action. For example, in PowerShell run `$env:EVAL_COST_INR='137.25'; npm run eval -- /path/to/sample_conversations.jsonl`. The harness reports failures by sample ID and does not print customer text.
 
 The test suite also checks lost-write recovery, idempotency, opt-out suppression, reminders, pincode validation, access to encrypted data, and the HTTP evaluation hooks. The optional live smoke test creates a fresh sandbox tenant and synthetic shipments.
 

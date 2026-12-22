@@ -26,6 +26,53 @@ class MemoryCAS {
   }
 }
 
+test('a slow reconciliation returns a pending reply and recovers through maintenance',{timeout:15000},async()=>{
+  const backend=new MemoryCAS(), key='test-key', secret='c'.repeat(64);
+  const ndr={ndr_id:'slow-1',awb:'SLOW100',brand:'Test',reason_code:'CUSTOMER_NOT_REACHABLE',
+    customer:{preferred_language:'en',phone:'9999999999'},address:{city:'Delhi'}};
+  const ship={status:'NDR',payment_mode:'COD',next_attempt:null,opted_out:false,address:{},timeline:[]};
+  let writes=0, outage=false, writeKey;
+  const upstream=http.createServer(async(req,res)=>{
+    const path=new URL(req.url,'http://localhost').pathname;
+    res.setHeader('Content-Type','application/json');
+    if (path==='/v1/ndr') return res.end(JSON.stringify({data:[ndr]}));
+    if (path==='/v1/shipments/SLOW100') return outage?res.writeHead(503).end('{}'):res.end(JSON.stringify(ship));
+    if (path==='/v1/shipments/SLOW100/reattempt') {
+      let body=''; for await (const chunk of req) body+=chunk;
+      writes++; writeKey=req.headers['idempotency-key']; ship.next_attempt=JSON.parse(body);
+      ship.status='REATTEMPT_SCHEDULED'; outage=true;
+      return req.socket.destroy();
+    }
+    return res.writeHead(404).end('{}');
+  });
+  await new Promise(resolve=>upstream.listen(0,'127.0.0.1',resolve));
+  const previous=process.env.TMS_BASE_URL;
+  process.env.TMS_BASE_URL='http://127.0.0.1:'+upstream.address().port;
+  try {
+    const service=hostedEvalService(backend,secret,{messageBudgetMs:1100});
+    const {conversation_id:id}=await service.start(ndr.awb,key);
+    let day=istDate(Date.now(),1); if (!validSlotDate(day,'evening')) day=istDate(Date.now(),2);
+    await service.message(id,day+' evening');
+    const start=Date.now(), result=await service.message(id,'yes');
+    assert.ok(Date.now()-start<5000,'turn should not wait for the full recovery window');
+    assert.match(result.messages[0].text,/being checked/);
+    assert.equal(writes,1); assert.ok(writeKey);
+    assert.equal((await service.workspace('/conversations/'+id)).status,'write_pending');
+    outage=false;
+    const originalNow=Date.now;
+    try {
+      Date.now=()=>originalNow()+60000;
+      assert.equal((await service.maintenance()).processed,1);
+    } finally { Date.now=originalNow; }
+    assert.equal((await service.workspace('/conversations/'+id)).status,'resolved');
+    assert.equal(writes,1);
+    assert.ok((await service.workspace('/conversations/'+id)).timeline.some(e=>e.kind==='write_reconciled'));
+  } finally {
+    if (previous===undefined) delete process.env.TMS_BASE_URL; else process.env.TMS_BASE_URL=previous;
+    upstream.closeAllConnections(); await new Promise(resolve=>upstream.close(resolve));
+  }
+});
+
 test('hosted conversations survive instance changes, concurrent starts and lost TMS responses',{timeout:30000},async()=>{
   const backend=new MemoryCAS(), key='private-test-key', secret='a'.repeat(64);
   const ndr={ndr_id:'ndr-1',awb:'TEST100',brand:'Test',reason_code:'CUSTOMER_NOT_REACHABLE',
@@ -95,7 +142,7 @@ test('evaluation handler is disabled unless explicitly enabled',async()=>{
 });
 
 test('live workspace and maintenance reject requests without their secrets',async()=>{
-  for (const handler of [workspaceHandler({},'secret'),maintenanceHandler({},'secret')]) {
+  for (const handler of [workspaceHandler({},'test-operator-token'),maintenanceHandler({},'secret')]) {
     let status;
     await handler({method:'GET',headers:{},url:'/api/ops-live/metrics'},
       {writeHead:s=>{status=s;},end(){}});

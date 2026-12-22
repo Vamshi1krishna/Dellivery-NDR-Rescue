@@ -32,6 +32,34 @@ test('localized intent and date/address extraction',()=>{
   assert.equal(validSlotDate(istDate(Date.now(),4),'morning'),false);
   assert.equal(validSlotDate(istDate(),'invalid'),false);
 });
+
+test('opt-out variants and refund requests are recognized in all supported languages',()=>{
+  for (const text of ['stop!  ','STOP...', 'please stop messaging me','band karo',
+    'message band karo','मुझे मैसेज मत भेजो','செய்தி அனுப்ப வேண்டாம்','நிறுத்துங்கள்'])
+    assert.equal(signals(text).stop,true,text);
+  for (const text of ['give me a refund','discount chahiye','मुझे छूट चाहिए','தள்ளுபடி வேண்டும்'])
+    assert.equal(signals(text).promise,true,text);
+  assert.equal(signals('stop wasting my time').stop,false);
+});
+
+test('mixed scheduling and landmark text stays a reattempt; repeated unclear turns hand off',async()=>{
+  const x=setup();
+  try {
+    const id=await start(x,'DEMO100002');
+    let day=istDate(x.now(),1);
+    if (!validSlotDate(day,'morning',x.now())) day=istDate(x.now(),2);
+    await x.agent.message(id,day+' mornng bhej do, landmark near Hanuman temple');
+    assert.equal(x.store.get(id).state.pending?.kind,'reattempt');
+    await x.agent.message(id,'haan sahi hai');
+    assert.equal((await x.tms.shipment('DEMO100002')).next_attempt?.slot,'morning');
+    const other=await start(x,'DEMO100001');
+    await x.agent.message(other,'How is the weather?');
+    await x.agent.message(other,'Tell me the cricket score');
+    assert.equal(x.store.get(other).status,'handoff');
+    assert.ok(x.store.timeline(other).some(e=>e.kind==='clarification_handoff'));
+    assert.equal(x.store.db.prepare('SELECT count(*) n FROM operations WHERE conversation_id=?').get(other).n,0);
+  } finally {x.close();}
+});
 test('confirmed reschedule is written once, including a lost response',async()=>{
   const x=setup(), old=process.env.MOCK_LOSE_WRITE_RESPONSE;
   try {
