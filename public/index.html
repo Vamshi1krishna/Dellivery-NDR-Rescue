@@ -70,8 +70,8 @@
         <strong id="m-resolved">–</strong><small>Outcomes written to TMS</small>
       </article>
       <article class="metric">
-        <div class="metric-top"><span>Rescued %</span><span class="metric-icon amber"><svg class="icon"><use href="#i-target"/></svg></span></div>
-        <strong id="m-rescued">–</strong><small id="m-cost">Rescue actions / resolved</small>
+        <div class="metric-top"><span>Rescue actions</span><span class="metric-icon amber"><svg class="icon"><use href="#i-target"/></svg></span></div>
+        <strong id="m-rescued">–</strong><small id="m-cost">Operational cost not measured</small>
       </article>
       <article class="metric">
         <div class="metric-top"><span>Median resolve time</span><span class="metric-icon blue"><svg class="icon"><use href="#i-clock"/></svg></span></div>
@@ -80,6 +80,18 @@
     </section>
     <section id="outcome-summary" class="outcome-summary hidden" aria-label="Observed delivery outcomes">
       <strong>Delivery outcomes</strong><span id="outcome-metrics"></span>
+    </section>
+    <section class="sample-evaluation" aria-label="Sample evaluation benchmark">
+      <div class="sample-evaluation-heading">
+        <div><span class="sample-label">Synthetic benchmark</span><h2>Sample conversation evaluation</h2></div>
+        <p>300 supplied conversations · not live delivery outcomes</p>
+      </div>
+      <div class="sample-evaluation-grid">
+        <div><strong>300 / 300</strong><span>sample outcomes matched</span></div>
+        <div><strong>183</strong><span>confirmed rescue actions</span></div>
+        <div><strong>₹225</strong><span>assumed contact cost · 300 × ₹0.75</span></div>
+        <div><strong>₹1.23</strong><span>illustrative cost per action</span></div>
+      </div>
     </section>
     <section id="desk-view" class="desk-grid">
       <div class="panel queue-panel" id="queue-panel" tabindex="-1">
@@ -160,3 +172,4 @@
   </dialog>
 </body>
 </html>
+
