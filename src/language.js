@@ -11,6 +11,7 @@ function intentText(text) {
     .replace(/\b(?:mornng|moring|mornin)\b/g,'morning')
     .replace(/\b(?:aftrnoon|afternon)\b/g,'afternoon')
     .replace(/\b(?:evning|eveing)\b/g,'evening')
+    .replace(/\beve\b/g,'evening')
     .replace(/\b(?:pincod|pinocde)\b/g,'pincode')
     .replace(/\b(?:subah)\b/g,'subah');
 }
@@ -34,23 +35,24 @@ export function signals(input, now=Date.now()) {
   const slot=extractSlot(t);
   const stop = !/\b(?:don't|do not|never)\s+stop\b/iu.test(t) && (/^(?:(?:please\s+)?stop(?:\s+(?:please|now))?|unsubscribe(?:\s+me)?(?:\s+please)?|opt me out|(?:please\s+)?band karo|(?:कृपया\s+)?बंद (?:करो|करें|कीजिए)|நிறுத்து|நிறுத்துங்கள்)$/iu.test(command) ||
     /^(?:please\s+)?stop[,!.]\s*/i.test(t) ||
-    /\b(?:stop (?:messaging|contacting|texting)(?: me)?|stop sending me (?:messages|texts)|(?:don't|do not) (?:message|text|contact) me|remove me from (?:the )?list|stop bhejna|(?:messages?|sms|text|msg) (?:karna )?band (?:karo|karein|kijiye)|(?:message|msg|sms) mat (?:bhej(?:o|na|iye)|karo|karein|kijiye))\b/iu.test(t) ||
+    /\b(?:stop (?:messaging|contacting|texting)(?: me)?|stop sending (?:me )?(?:messages|texts)|(?:don't|do not) (?:message|text|contact) me|do not disturb me again|remove me from (?:the )?list|stop bhejna|(?:messages?|sms|text|msg) (?:karna )?band (?:karo|karein|kijiye)|(?:message|msg|sms) mat (?:bhej(?:o|na|iye)|karo|karein|kijiye))\b/iu.test(t) ||
     (!day && !slot && /\b(?:stop calling me|(?:don't|do not) call me)\b/iu.test(t)) ||
-    /(?:मुझे|अब|और|फिर)?\s*(?:मैसेज|मेसेज|संदेश) (?:मत (?:भेजो|भेजें|भेजना)|भेजना बंद (?:करो|करें|कीजिए)|बंद (?:करो|करें|कीजिए))|(?:செய்தி|மெசேஜ்|மெஸேஜ்) (?:அனுப்ப வேண்டாம்|அனுப்பாதீர்கள்|அனுப்பாதீங்க)|(?:செய்தி அனுப்புவதை|மெசேஜ் அனுப்புவதை) நிறுத்த/iu.test(t));
+    /(?:मुझे|अब|और|फिर)?\s*(?:मैसेज|मेसेज|संदेश) (?:मत (?:भेजो|भेजें|भेजना|करो|करें)|भेजना बंद (?:करो|करें|कीजिए)|बंद (?:करो|करें|कीजिए))|(?:செய்தி|மெசேஜ்|மெஸேஜ்) (?:அனுப்ப வேண்டாம்|அனுப்பாதீர்கள்|அனுப்பாதீங்க)|(?:செய்தி அனுப்புவதை|மெசேஜ் அனுப்புவதை) நிறுத்த/iu.test(t));
   const abuse = /\b(idiots?|stupid|useless|worst company|go to hell|pagal|bekaar|dimaag mat khao|fuck(?:ing|ed|ers?|s)?|shit(?:ty)?|bastards?)\b|बेकार|बेवकूफ|परेशान मत करो|तंग मत करो|பயனற்ற|தொல்லை செய்யாதீர்கள்|முட்டாள்/iu.test(t);
-  const promise = /\b(discounts?|refund(?:s|ed|ing)?|money back|cashback|free delivery|free shipping|chh?oot|chut)\b|छूट|रिफंड|पैसे वापस|मुफ़्त|मुफ्त|தள்ளுபடி|பணம் திரும்ப|இலவச/iu.test(t);
+  const promise = /\b(discounts?|refund(?:s|ed|ing)?|money back|cashback|free delivery|free shipping|waive (?:the )?(?:delivery )?charge|delivery charge waived|chh?oot|chut|paise wapas|paisa wapas)\b|छूट|रिफंड|पैसे वापस|मुफ़्त|मुफ्त|தள்ளுபடி|பணம் திரும்ப|இலவச/iu.test(t);
   const noCancel=/\b(?:don.t|do not|never|not|no need to)\s+(?:want to\s+)?(?:cancel|return|refuse)\b|\b(?:cancel|return)\s+mat\b|रद्द मत|वापस मत|ரத்து செய்ய வேண்டாம்/iu.test(t);
   const noPrepaid=/\b(?:don.t|do not|not|never|no)\s+(?:want to\s+)?(?:switch to\s+|pay\s+)?(?:prepaid|online|cashless|upi)\b|\b(?:online|prepaid|upi)\s+(?:nahi|nahin|mat)\b|ऑनलाइन[^।,]{0,20}(?:नहीं|मत)|ஆன்லைன[^,.]{0,24}வேண்டாம்/iu.test(t);
-  const rto = !noCancel && /\b(cancel( it| this| my order)?|never ordered|not ordered|didn.t order|did not order|don.t want (it|this|the order|delivery)|do not want (it|this|the order|delivery)|refuse|return it|(?:send|ship|take) (?:it|this|the order|the parcel) back|order hi nahi|order nahi kiya|wapas (le|bhej)|radd karo)\b|ऑर्डर नहीं (किया|करा)|रद्द|वापस ले|नहीं चाहिए|ஆர்டர் செய்யவில்லை|ரத்து|திருப்பி அனுப்ப/iu.test(t) &&
+  const rto = !noCancel && /\b(cancel( it| this| my order)?|never ordered|not ordered|didn.t order|did not order|don.t want (it|this|the order|delivery)|do not want (it|this|the order|delivery)|refuse|return it|(?:send|ship|take) (?:it|this|the order|the parcel) back|order hi nahi|order nahi kiya|wapas (le|bhej)|radd karo)\b|ऑर्डर नहीं (किया|करा)|रद्द|वापस ले|नहीं चाहिए|ஆர்டர் செய்யவில்லை|ரத்து|திருப்பி அனுப்ப|எனக்கு(?: இது)? வேண்டாம்/iu.test(t) &&
     (!noPrepaid || /\b(cancel|return|refuse|ordered)\b|रद्द|वापस ले|ஆர்டர் செய்யவில்லை|ரத்து|திருப்பி அனுப்ப/iu.test(t));
-  const prepaid = !noPrepaid && /\b(prepaid|pay online|pay by (card|upi)|online (pay|payment)|online pay kar|online mein|online se|upi se|cashless|upi)\b|ஆன்லைனில்|ஆன்லைன் (பணம்|பேமெண்ட்)|ऑनलाइन (भुगतान|पे|पैसे)|ऑनलाइन में|ऑनलाइन कर/iu.test(t);
+  const prepaid = !noPrepaid && /\b(prepaid|pay online|pay by (card|upi|paytm|gpay|google pay|phonepe)|online (pay|payment)|online pay kar|online mein|online se|upi se|cashless|upi|gpay|google pay|phonepe|paytm|kar dunga|kar dungi)\b|ஆன்லைனில்|ஆன்லைன் (பணம்|பேமெண்ட்)|ऑनलाइन (भुगतान|पे|पैसे)|ऑनलाइन में|ऑनलाइन कर/iu.test(t);
   const address = /\b(address|flat|house|plot|street|landmark|pincode|pin code|sector|lane|road|ke paas)\b|पता|पिनकोड|पिन कोड|के पास|முகவரி|பின்கோடு|அருகில்/iu.test(t);
-  const delivery=day!==null || !!slot || /\b(reattempt|reschedule|deliver|come again|send it|bhej do|aa jao)\b|भेज|आ जाइए|மீண்டும்|அனுப்புங்கள்|வாருங்கள்/iu.test(t);
-  const yes=/^(yes|y|ok|okay|confirm|confirmed|correct|yes,? correct|yes please(?: do it)?|yes confirmed|go ahead(?: please)?|sure(?: thing)?|ok(?:ay)? do it|haan(?: ji| sahi hai| kar do| bilkul)?|ha(?: ji| sahi hai)?|theek hai(?: ji)?|thik hai|sahi hai|हाँ(?: जी| सही है|, सही है| कर दीजिए)?|हां|ठीक है|सही है|जी हाँ|ஆம்(?:,? சரி)?|ஆமாம்(?: சரி)?|சரி(?: தான்| சரி)?)[\s.!।]*$/iu.test(t);
+  const delivery=day!==null || !!slot || /\b(reattempt|reschedule|deliver|come again|send it|bhej do|aa jao|anupunga)\b|भेज|आ जाइए|மீண்டும்|அனுப்புங்கள்|வாருங்கள்/iu.test(t);
+  const yes=/^(?:👍|👍🏻|👍🏼|👍🏽|👍🏾|👍🏿|yes,? correct|yes(?:,? that's correct| that is correct)?|y|ok(?:ay)?(?: done)?|confirm(?:ed)?|correct|yes please(?: do it)?|yes confirmed|go ahead(?: please)?|sure(?: thing)?|ok(?:ay)? do it|haan(?: ji| sahi hai| kar do| bilkul)?|ji haan|ha(?: ji| sahi hai)?|theek hai(?: ji)?|thik hai|sahi hai|हाँ(?: जी| सही है|, सही है| कर दीजिए)?|हां|ठीक है|सही है|जी हाँ|ஆம்(?:,? சரி)?|ஆமாம்(?: சரி)?|சரி(?: தான்| சரி)?)[\s.!।]*$/iu.test(t);
   const no=/^(no|nope|not correct|nahi|nahin|नहीं|नही|இல்லை|வேண்டாம்)[\s.!।]*$/iu.test(t);
   const offTopic=/\b(cricket|match|score|weather|movie|politics|recommend a (good )?phone)\b|मैच|क्रिकेट|मौसम|மேட்ச்|கிரிக்கெட்|வானிலை/iu.test(t);
   const decline=/^(no thanks|no thank you|not interested|no,? thanks|नहीं धन्यवाद|नहीं, धन्यवाद|வேண்டாம் நன்றி|வேண்டாம், நன்றி|nahi chahiye)[\s.!।]*$/iu.test(t);
-  const ambiguousSchedule=/(?:\b(?:not|except|avoid)\s+(?:today|tomorrow|morning|afternoon|evening|kal|aaj|subah|shaam)|(?:आज|कल|सुबह|शाम)\s*(?:नहीं|मत)|(?:இன்று|நாளை|காலை|மாலை)\s*(?:இல்லை|வேண்டாம்))/iu.test(t);
+  const hasClearReplacement=/\bnot today\b[\s,;]*(?:but\s+)?\b(?:tomorrow|kal)\b/iu.test(t);
+  const ambiguousSchedule=!hasClearReplacement && /(?:\b(?:not|except|avoid)\s+(?:today|tomorrow|morning|afternoon|evening|kal|aaj|subah|shaam)|(?:आज|कल|सुबह|शाम)\s*(?:नहीं|मत)|(?:இன்று|நாளை|காலை|மாலை)\s*(?:இல்லை|வேண்டாம்))/iu.test(t);
   const stopConfirmation=stop && !!(day || slot);
   return {stop:stop && !stopConfirmation,stopConfirmation,abuse,promise,rto,prepaid,address,delivery,day,slot,yes,no,offTopic,decline,ambiguousSchedule,noCancel,noPrepaid};
 }
@@ -58,10 +60,17 @@ export function extractDay(text, now=Date.now()) {
   const t=intentText(text);
   const explicit=t.match(/\b(\d{4}-\d{2}-\d{2})\b/);
   if (explicit) return explicit[1];
+  const ordinal=t.match(/\b(?:on\s+)?(\d{1,2})(?:st|nd|rd|th)\b/iu);
+  if (ordinal && Number(ordinal[1])>=1 && Number(ordinal[1])<=31) {
+    const today=istDate(now), [year,month]=today.split('-').map(Number);
+    let candidate=new Date(Date.UTC(year,month-1,Number(ordinal[1]),12));
+    if (candidate.toISOString().slice(0,10)<today) candidate=new Date(Date.UTC(year,month,Number(ordinal[1]),12));
+    return candidate.toISOString().slice(0,10);
+  }
   let offset=null;
   if (/in (three|3) days|three days (from now|later)|तीन दिन बाद|(?:3|teen) din baad|மூன்று நாட்கள் கழித்து/u.test(t)) offset=3;
   else if (/day after tomorrow|\bparso(n)?\b|परसों|परसो|நாளை மறுநாள்/u.test(t)) offset=2;
-  else if (/\btomorrow\b|\bkal\b|कल|நாளை/u.test(t)) offset=1;
+  else if (/\btomorrow\b|\bkal\b|कल|நாளை|\bnaalai(?:kku)?\b/u.test(t)) offset=1;
   else if (/\btoday\b|\baaj\b|आज|இன்று/u.test(t)) offset=0;
   if (offset===null) {
     const weekdays=['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
@@ -75,7 +84,7 @@ export function extractDay(text, now=Date.now()) {
 }
 export function extractSlot(text) {
   text=intentText(text);
-  if (/\b(morning|subah|savere)\b|सुबह|सवेरे|காலை/u.test(text)) return 'morning';
+  if (/\b(morning|subah|savere|kaalai(?:la)?)\b|सुबह|सवेरे|காலை/u.test(text)) return 'morning';
   if (/\b(afternoon|dopahar|dophar)\b|दोपहर|दोपहेर|மதியம்|பிற்பகல்/u.test(text)) return 'afternoon';
   if (/\b(evening|shaam|sham)\b|शाम|மாலை/u.test(text)) return 'evening';
   const clock=text.match(/(?<![\d-])([01]?\d|2[0-3]):[0-5]\d\s*(am|pm)?\b|\b(1[0-2]|[1-9])\s*(am|pm)\b/i);
@@ -235,3 +244,4 @@ export function say(lang,key,vars={}) {
   return s;
 }
 export function validDateChoice(date,slot,now=Date.now()) { return validSlotDate(date,slot,now); }
+
