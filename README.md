@@ -4,7 +4,7 @@ A multilingual rescue workflow for failed cash-on-delivery deliveries. Customers
 
 [Open the demo](https://dellivery-ndr-rescue-ruddy.vercel.app/)
 
-![Operations desk with synthetic shipments](docs/desk-preview.png)
+[Open the live operations desk](https://dellivery-ndr-rescue-ruddy.vercel.app/ops)
 
 ## Why it is useful
 
@@ -25,7 +25,7 @@ The supplied conversations are a templated sample. A confirmed rescue action doe
 | TMS integration | 15 | [TMS client](src/tms.js), [agent tests](test/agent.test.js), [pagination and write recovery tests](test/hardening.test.js) |
 | Conversation agent | 20 | [Language and edge cases](src/language.js), [multilingual tests](test/conversation-edge-cases.test.js), [300-case evaluation](docs/evaluation.md) |
 | Write-back and timeline | 15 | [Durable actions](src/agent.js), [outcome tracking](src/outcomes.js), [hosted lost-write test](test/hosted-eval.test.js) |
-| Ops console | 15 | [Console UI](public/app.js), [UI tests](test/ui.test.js), [workspace preview](docs/desk-preview.png) |
+| Ops console | 15 | [Console UI](public/app.js), [UI tests](test/ui.test.js), [live workspace](https://dellivery-ndr-rescue-ruddy.vercel.app/ops) |
 | Safety | 10 | [PII masking](src/privacy.js), [hosted access controls](src/hosted-eval.js), [security tests](test/security.test.js) |
 | Engineering | 15 | [Build and run](package.json), [deployment container](Dockerfile), [complete automated suite](test/) |
 | Bonus | +30 | [Visible sample evaluation panel](public/index.html), [evaluation and cost calculation](docs/evaluation.md), [outcome tests](test/hardening.test.js) |
