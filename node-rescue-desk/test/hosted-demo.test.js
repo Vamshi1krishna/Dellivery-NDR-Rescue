@@ -20,11 +20,13 @@ test('hosted synthetic desk persists encrypted sessions across requests and isol
     assert.equal(initial.http, 200); assert.equal(initial.status, 200);
     assert.equal(initial.data.conversations.length, 6);
     const id = initial.data.conversations.find(c => c.awb === 'DEMO100006').id;
+    const {chat_token:token}=(await call('/api/ops/conversations/'+id,initial.state)).data;
+    assert.match(token,/^[A-Za-z0-9_-]{64}$/);
     let date = istDate(Date.now(), 1);
     if (!validSlotDate(date, 'evening')) date = istDate(Date.now(), 2);
-    const proposal = await call('/api/chat/' + id + '/messages', initial.state, 'POST', { text: date + ' evening works for me' });
+    const proposal = await call('/api/chat/' + token + '/messages', initial.state, 'POST', { text: date + ' evening works for me' });
     assert.equal(proposal.status, 200); assert.ok(proposal.data.messages.length);
-    const confirmed = await call('/api/chat/' + id + '/messages', proposal.state, 'POST', { text: 'Yes, correct' });
+    const confirmed = await call('/api/chat/' + token + '/messages', proposal.state, 'POST', { text: 'Yes, correct' });
     const detail = await call('/api/ops/conversations/' + id, confirmed.state);
     assert.equal(detail.data.status, 'resolved');
     assert.equal(detail.data.timeline.filter(e => e.kind === 'write_succeeded').length, 1);

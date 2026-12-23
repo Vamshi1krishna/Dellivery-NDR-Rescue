@@ -24,19 +24,29 @@ export class TmsClient {
     this.store=store; this.tenant=tenant; this.base=base.replace(/\/$/,'');
     this.rateLimiter=rateLimiter;
     this.rateId=hash('remote:' + tenant.secret);
+    this.deadline=Infinity;
+    this.requestTimeoutMs=12000;
   }
   async request(path, {method='GET',body,key,background=false,beforeSend=null} = {}) {
     const write=method!=='GET';
     if (write && !key) throw new TmsError('idempotency_required');
+    const remaining=()=>this.deadline-Date.now();
+    const pause=async ms=>{
+      if (ms>=remaining()) throw new TmsError('deadline',true);
+      await sleep(ms);
+    };
     for (let attempt=0; attempt<5; attempt++) {
+      if (remaining()<=0) throw new TmsError('deadline',true);
       let wait;
-      while ((wait=await (this.rateLimiter ? this.rateLimiter(this.rateId,background) : this.store.reserveRate(this.rateId,background))) > 0) await sleep(wait);
+      while ((wait=await (this.rateLimiter ? this.rateLimiter(this.rateId,background) : this.store.reserveRate(this.rateId,background))) > 0) await pause(wait);
+      if (remaining()<=0) throw new TmsError('deadline',true);
       if (beforeSend && !beforeSend()) throw new TmsError('suppressed');
       try {
         const response = await fetch(this.base + path, {
           method, headers:{Authorization:'Bearer ' + this.tenant.secret, 'Content-Type':'application/json',
             ...(key ? {'Idempotency-Key':key} : {})},
-          ...(body === undefined ? {} : {body:JSON.stringify(body)}), signal:AbortSignal.timeout(12000)
+          ...(body === undefined ? {} : {body:JSON.stringify(body)}),
+          signal:AbortSignal.timeout(Math.max(1,Math.min(this.requestTimeoutMs,remaining())))
         });
         if (response.ok) return await response.json();
         const retryable = response.status === 429 || response.status >= 500;
@@ -50,12 +60,12 @@ export class TmsClient {
         }
         if (!retryable || attempt === 4) throw new TmsError(response.status,retryable);
         const after = Number(response.headers.get('retry-after'));
-        await sleep(Math.max(Number.isFinite(after) ? after*1000 : 0, Math.min(8000,300*2**attempt) + Math.random()*250));
+        await pause(Math.max(Number.isFinite(after) ? after*1000 : 0, Math.min(8000,300*2**attempt) + Math.random()*250));
       } catch (e) {
         if (e instanceof TmsError) throw e;
         if (write) throw new TmsError('network',true);
         if (attempt === 4) throw new TmsError('network',true);
-        await sleep(Math.min(8000,300*2**attempt) + Math.random()*250);
+        await pause(Math.min(8000,300*2**attempt) + Math.random()*250);
       }
     }
     throw new TmsError('network',true);

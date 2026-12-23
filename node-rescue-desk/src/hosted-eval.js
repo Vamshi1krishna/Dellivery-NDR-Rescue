@@ -2,9 +2,12 @@ import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID }
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { createDesk } from './server.js';
 import { TmsClient, TmsError, sleep } from './tms.js';
-import { signals } from './language.js';
+import { signals, say } from './language.js';
 import { hash, stableConversationId } from './store.js';
 import { StoreConflict } from './vercel-blob-store.js';
+import { issueChatCapability, readChatCapability } from './chat-capability.js';
+import { createRequestGuard } from './request-guard.js';
+import { blobOperatorStore } from './operator-session.js';
 
 const MAX_SNAPSHOT=2*1024*1024;
 const derive=(key,label)=>createHmac('sha256',key).update(label).digest();
@@ -12,9 +15,10 @@ const unavailable=()=>Object.assign(new Error('Transport update is awaiting reco
 
 // Each conversation has an encrypted snapshot and a compare-and-swap lease.
 // The outbox is checkpointed before a TMS write can leave the process.
-export function hostedEvalService(backend,secret) {
+export function hostedEvalService(backend,secret,{messageBudgetMs=6000}={}) {
   if (!/^[a-f\d]{64}$/i.test(secret || '')) throw new Error('A 32-byte evaluation key is required');
   const root=Buffer.from(secret,'hex'), stateKey=derive(root,'eval-state-v1');
+  const requestGuard=createRequestGuard(backend,derive(root,'request-guard-v1'));
   const dataKey=derive(root,'eval-data-v1').toString('hex'), indexKey=derive(root,'eval-index-v1');
   const index=value=>createHmac('sha256',indexKey).update(value).digest('hex');
   const path=id=>'eval/v1/conversations/'+id+'.bin';
@@ -71,11 +75,12 @@ export function hostedEvalService(backend,secret) {
     const c=desk.store.get(id);
     if (!c || !['eval','poll'].includes(c.state.source)) throw Object.assign(new Error('Not found'),{http:404});
     const contacted=!!desk.store.db.prepare("SELECT 1 FROM events WHERE conversation_id=? AND kind='contacted'").get(id);
-    return {id:c.id,awb:c.awb,brand:c.brand,reason:c.reason,language:c.language,status:c.status,
+    const pendingDue=desk.store.db.prepare("SELECT min(max(due,lease)) AS due FROM operations WHERE conversation_id=? AND status='pending'").get(id).due;
+    return {id:c.id,awb:c.awb,brand:c.brand,reason:c.reason,language:c.language,status:c.status,erased:!!c.state.erased,
       outcome:c.outcome,created_at:c.created_at,updated_at:c.updated_at,resolved_at:c.resolved_at,
       source:c.state.source,pending:c.state.pending?.kind || null,contacted,rev,
-      maintenance_due:c.status==='active' ? (c.state.lastCustomerAt || c.state.lastAgentAt)+
-        (c.state.reminderSent?1800000:900000) : null};
+      maintenance_due:pendingDue ?? (c.status==='active' ? (c.state.lastCustomerAt || c.state.lastAgentAt)+
+        (c.state.reminderSent?1800000:900000) : null)};
   }
   async function readIndex() {
     const item=await backend.read(indexPath);
@@ -101,8 +106,8 @@ export function hostedEvalService(backend,secret) {
     try { await indexCase(desk,id,rev); }
     catch { console.error(JSON.stringify({event:'workspace_index_update_failed'})); }
   }
-  async function withLease(id,fn) {
-    const key=path(id), owner=randomUUID(), deadline=Date.now()+20000;
+  async function withLease(id,fn,{deadline=Date.now()+20000}={}) {
+    const key=path(id), owner=randomUUID();
     let current,row,etag,conflicts=0,busy=0,missingTag=0;
     while (Date.now()<deadline) {
       current=await backend.read(key);
@@ -167,18 +172,22 @@ export function hostedEvalService(backend,secret) {
       } finally { if (desk) desk.store.close(); }
     }
   }
-  async function settle(desk,id) {
-    const deadline=Date.now()+85000;
+  async function settle(desk,id,{deadline=Date.now()+85000,allowPending=false}={}) {
     while (desk.store.get(id)?.status==='write_pending' && Date.now()<deadline) {
       const op=desk.store.db.prepare("SELECT due,lease FROM operations WHERE conversation_id=? AND status='pending' ORDER BY due LIMIT 1").get(id);
       if (!op) break;
       const wait=Math.max(0,Math.max(op.due,op.lease)-Date.now());
-      if (wait) await sleep(Math.min(wait,2000));
+      if (wait) await sleep(Math.min(wait,2000,Math.max(0,deadline-Date.now())));
+      if (Date.now()>=deadline) break;
       await desk.service.tickOperations();
     }
     const c=desk.store.get(id);
     if (c?.status==='write_pending' || (c?.status==='handoff' &&
-      desk.store.db.prepare("SELECT 1 FROM operations WHERE conversation_id=? AND status='failed'").get(id))) throw unavailable();
+      desk.store.db.prepare("SELECT 1 FROM operations WHERE conversation_id=? AND status='failed'").get(id))) {
+      if (allowPending) return false;
+      throw unavailable();
+    }
+    return true;
   }
   const lastAgent=(desk,id)=>desk.store.messages(id).filter(m=>m.role==='agent').slice(-1).map(m=>({text:m.text}));
   async function readCase(id,fn) {
@@ -256,10 +265,14 @@ export function hostedEvalService(backend,secret) {
     }
   }
   return {
+    operatorStore:blobOperatorStore(backend),
+    resolveChatToken:token=>readChatCapability(token,root),
+    requestGuard,
     async start(awb,apiKey) {
       const desk=await createDesk({memory:true,dataKey,evalOnly:true,rateLimiter});
       try {
         const client=new TmsClient(desk.store,{secret:apiKey},undefined,{rateLimiter});
+        client.deadline=Date.now()+25000; client.requestTimeoutMs=8000;
         const ndr=await client.find(awb);
         if (!ndr) throw Object.assign(new Error('NDR not found'),{http:404});
         const ship=await client.shipment(awb);
@@ -267,15 +280,31 @@ export function hostedEvalService(backend,secret) {
       } finally { desk.store.close(); }
     },
     async message(id,text) {
-      const stop=signals(text).stop;
+      const stop=signals(text).stop, deadline=Date.now()+messageBudgetMs;
       // Suppress across conversations before waiting for an in-flight turn.
-      if (stop) await readCase(id,(_desk,c)=>markOptOut(c));
+      if (stop) await readCase(id,(_desk,c)=>{
+        if (c.state.erased) throw Object.assign(new Error('Not found'),{http:404});
+        return markOptOut(c);
+      });
       return withLease(id,async desk=>{
         const c=desk.store.get(id);
-        if (!c || !['eval','poll'].includes(c.state.source)) throw Object.assign(new Error('Conversation not found'),{http:404});
+        if (!c || c.state.erased || !['eval','poll'].includes(c.state.source)) throw Object.assign(new Error('Conversation not found'),{http:404});
+        const client=desk.service.clientFor(c.tenant);
+        client.deadline=deadline;
+        client.requestTimeoutMs=Math.min(2500,Math.max(100,Math.floor(messageBudgetMs/3)));
+        const finish=async()=>{
+          if (await settle(desk,id,{deadline,allowPending:true})) return {messages:lastAgent(desk,id)};
+          const current=desk.store.get(id), key=current.status==='handoff'?'human':'pending';
+          const messages=[];
+          if (!current.state.pendingNotice || key==='human') {
+            current.state.pendingNotice=true;
+            desk.service.emit(current,say(current.language,key),messages,{dispatch:false});
+            desk.store.save(current);
+          }
+          return {messages:messages.length?messages:lastAgent(desk,id)};
+        };
         if (c.status==='write_pending' && !stop) {
-          await settle(desk,id);
-          return {messages:lastAgent(desk,id)};
+          return finish();
         }
         if (!stop && await backend.read(suppression(c))) {
           desk.store.suppressContact(c);
@@ -284,19 +313,22 @@ export function hostedEvalService(backend,secret) {
           return {messages:[]};
         }
         const messages=await desk.service.message(id,text);
+        if (stop) return {messages};
         if (desk.store.get(id).status==='write_pending') {
-          await settle(desk,id);
-          return {messages:lastAgent(desk,id)};
+          return finish();
         }
         await desk.service.tickReminders();
         return {messages};
-      });
+      },{deadline});
     },
     async customerView(id) {
-      const view=await readCase(id,(desk,c)=>({id:c.id,brand:c.brand,status:c.status,language:c.language,
+      const view=await readCase(id,(desk,c)=>{
+        if (c.state.erased) throw Object.assign(new Error('Not found'),{http:404});
+        return {id:c.id,brand:c.brand,status:c.status,language:c.language,
         awaiting:c.state.awaitingChannel && c.status==='handoff',
         messages:desk.store.messages(id),due:c.status==='active' &&
-        Date.now()>=(c.state.lastCustomerAt || c.state.lastAgentAt)+(c.state.reminderSent?1800000:900000)}));
+        Date.now()>=(c.state.lastCustomerAt || c.state.lastAgentAt)+(c.state.reminderSent?1800000:900000)};
+      });
       if (view.awaiting) {
         await withLease(id,async desk=>{
           const c=desk.store.get(id);
@@ -333,7 +365,9 @@ export function hostedEvalService(backend,secret) {
         await Promise.all(due.slice(i,i+4).map(async row=>{
           try {
             await withLease(row.id,async desk=>{
-              if (!(await suppressIfNeeded(desk,row.id))) await desk.service.tickReminders();
+              await suppressIfNeeded(desk,row.id);
+              await desk.service.tickOperations();
+              await desk.service.tickReminders();
             }); processed++;
           }
           catch { failed++; }
@@ -376,11 +410,17 @@ export function hostedEvalService(backend,secret) {
         }
         return {events:events.sort((a,b)=>b.at.localeCompare(a.at)).slice(0,100)};
       }
-      const m=pathname.match(/^\/conversations\/([a-f0-9-]{36})(?:\/(takeover|messages|actions))?$/);
+      const m=pathname.match(/^\/conversations\/([a-f0-9-]{36})(?:\/(takeover|messages|actions|erase))?$/);
       if (!m) throw Object.assign(new Error('Not found'),{http:404});
-      if (!m[2]) return readCase(m[1],(desk,c)=>({...summary(desk,c.id,0),
+      if (!m[2]) return readCase(m[1],(desk,c)=>({...summary(desk,c.id,0),chat_token:c.state.erased?null:issueChatCapability(c.id,root),
         messages:desk.store.messages(c.id),timeline:desk.store.timeline(c.id)}));
       const result=await withLease(m[1],async desk=>{
+        if (m[2]==='erase') {
+          const c=desk.store.get(m[1]);
+          await desk.service.erase(m[1],body.confirmation);
+          await markOptOut(c);
+          return {ok:true};
+        }
         if (await suppressIfNeeded(desk,m[1])) return {suppressed:true};
         if (m[2]==='takeover') await desk.service.takeover(m[1],body.enabled===true);
         if (m[2]==='messages') await desk.service.humanMessage(m[1],body.text);
@@ -397,9 +437,9 @@ export function hostedEvalService(backend,secret) {
 export function hostedEvalHandler({backend,secret,enabled=false}={}) {
   const service=enabled ? hostedEvalService(backend,secret) : null;
   return async (req,res)=>{
-    const reply=(status,body)=>{
+    const reply=(status,body,retryAfter)=>{
       res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',
-        'X-Content-Type-Options':'nosniff'});
+        'X-Content-Type-Options':'nosniff',...(retryAfter?{'Retry-After':String(retryAfter)}:{})});
       res.end(JSON.stringify(body));
     };
     if (!service) return reply(404,{error:'Not found'});
@@ -414,6 +454,8 @@ export function hostedEvalHandler({backend,secret,enabled=false}={}) {
       const route=url.searchParams.get('route'), id=match?.[1] || (route==='message'?url.searchParams.get('id'):null);
       if (!start && !match && route!=='start' && !(route==='message' && /^[a-f0-9-]{36}$/.test(id || '')))
         return reply(404,{error:'Not found'});
+      const limited=await service.requestGuard(req,start || route==='start'?'eval-start':'eval-message',id);
+      if (limited) return reply(limited.status,{error:limited.status===429?'Too many requests':'Rate protection unavailable'},limited.retryAfter);
       let body;
       if (req.body!==undefined) {
         const raw=typeof req.body==='string'?req.body:JSON.stringify(req.body);

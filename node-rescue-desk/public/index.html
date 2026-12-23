@@ -4,6 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Dellivery | NDR Rescue Desk</title>
+  <meta name="description" content="A multilingual operations desk for resolving failed deliveries, tracking customer conversations and safely updating the transport system.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Dellivery NDR Rescue Desk">
+  <meta property="og:description" content="Resolve failed deliveries with multilingual customer chat and a transport operations workspace.">
+  <meta property="og:image" content="https://dellivery-ndr-rescue-ruddy.vercel.app/share-preview.png">
+  <meta property="og:url" content="https://dellivery-ndr-rescue-ruddy.vercel.app/">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="/style.css">
   <script src="/transport.js" defer></script>
   <script src="/app.js" defer></script>
@@ -48,6 +55,7 @@
       </div>
       <div class="heading-actions"><span id="mode" class="mode-pill">Workspace</span>
         <a class="button secondary hidden" id="workspace-link" href="/ops">Live workspace</a>
+        <button class="button secondary hidden" id="local-signout">Sign out</button>
         <button class="button secondary" id="refresh"><svg class="icon"><use href="#i-refresh"/></svg> Refresh</button>
       </div>
     </div>
@@ -110,6 +118,7 @@
             <div class="detail-actions">
               <button id="takeover" class="button secondary"><svg class="icon"><use href="#i-user"/></svg> Take over</button>
               <a id="chat-link" class="button ghost" target="_blank" rel="noopener"><svg class="icon"><use href="#i-external"/></svg> Customer chat</a>
+              <button id="erase-case" class="text-button">Remove chat data</button>
             </div>
           </div>
           <div class="tabs" role="tablist">
@@ -139,7 +148,8 @@
       <div class="panel-head"><div><div class="section-kicker">Audit trail</div><h2>Recent activity</h2></div><span class="sync-label"><span class="live-dot"></span> Auto-updates</span></div>
       <div id="activity-list"></div>
     </section>
-    <footer class="page-footer"><svg class="icon"><use href="#i-shield"/></svg> Private operations workspace <span>·</span> Customer details are encrypted at rest</footer>
+    <footer class="page-footer"><svg class="icon"><use href="#i-shield"/></svg> Private operations workspace <span>·</span> Customer details are encrypted at rest
+      <a href="/privacy.html">Privacy</a><a href="/terms.html">Terms</a><a id="support-link" class="hidden">Support</a></footer>
   </main>
   <dialog id="login-dialog">
     <form id="login-form"><div class="section-kicker">Operations access</div><h2>Unlock the desk</h2>

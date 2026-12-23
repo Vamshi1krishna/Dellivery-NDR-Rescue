@@ -1,4 +1,5 @@
 import { detectLanguage, signals, parseAddress, say, validDateChoice } from './language.js';
+import { AiBudget, arbitrateIntent } from './ai-budget.js';
 
 const actionNames = {
   reattempt:{en:'another delivery attempt',hi:'दोबारा डिलीवरी',hinglish:'dobara delivery',ta:'மீண்டும் டெலிவரி'},
@@ -19,31 +20,6 @@ function describe(kind,payload,lang) {
   return name;
 }
 
-// The model sees categorical features only. Raw customer text, addresses, phone numbers,
-// AWBs and tenant keys never leave the local policy layer.
-async function arbitrate(features, candidates, reason) {
-  if (!process.env.OPENAI_API_KEY || !candidates.length) return null;
-  try {
-    const response=await fetch('https://api.openai.com/v1/chat/completions',{
-      method:'POST',headers:{Authorization:'Bearer '+process.env.OPENAI_API_KEY,'Content-Type':'application/json'},
-      body:JSON.stringify({
-        model:process.env.OPENAI_MODEL || 'gpt-4.1-mini',temperature:0,
-        messages:[
-          {role:'system',content:'Choose the most appropriate delivery intent from the supplied candidates, or clarify. Return JSON with a single intent field. Features are categorical and contain no customer text.'},
-          {role:'user',content:JSON.stringify({features,candidates,reason})}
-        ],
-        response_format:{type:'json_schema',json_schema:{name:'intent',strict:true,schema:{
-          type:'object',properties:{intent:{type:'string',enum:[...candidates,'clarify']}},
-          required:['intent'],additionalProperties:false
-        }}}
-      }),signal:AbortSignal.timeout(8000)
-    });
-    if (!response.ok) return null;
-    const result=JSON.parse((await response.json()).choices[0].message.content).intent;
-    return candidates.includes(result) || result==='clarify' ? result : null;
-  } catch { return null; }
-}
-
 export class ConversationService {
   constructor(store, clientFor, {now=()=>Date.now(),brandConfig={},gateway=false,aiEnabled=true}={}) {
     this.store=store; this.clientFor=clientFor; this.now=now; this.brandConfig=brandConfig;
@@ -54,6 +30,10 @@ export class ConversationService {
     const task=previous.catch(()=>{}).then(fn);
     this.locks.set(id,task);
     try { return await task; } finally { if (this.locks.get(id)===task) this.locks.delete(id); }
+  }
+  async erase(id,confirmation) {
+    if (confirmation!=='ERASE') throw Object.assign(new Error('Confirmation required'),{http:400});
+    return this.locked(id,()=>this.store.eraseContent(id));
   }
   policy(c) {
     const p=this.brandConfig[c.brand] || {};
@@ -106,6 +86,7 @@ export class ConversationService {
     return valid.includes(language) && allowed.includes(language) ? language : (allowed[0] || 'en');
   }
   async message(id,input,{receiptId=null}={}) {
+    if (this.store.get(id)?.state.erased) return [];
     const text=String(input || '').trim().slice(0,4000);
     if (!text) throw new Error('Empty message');
     const incoming=signals(text,this.now());
@@ -150,7 +131,14 @@ export class ConversationService {
       }
       if (c.status==='human' || c.status==='handoff') { this.store.save(c,now); return out; }
       if (['resolved','closed','write_pending','opted_out'].includes(c.status)) { this.store.save(c,now); return out; }
-      const reply=key=>{
+      const reply=(key,{clarify=false,progress=false}={})=>{
+        if (clarify) {
+          c.state.clarifications=progress?0:(c.state.clarifications || 0)+1;
+          if (c.state.clarifications>=2) {
+            c.status='handoff'; c.state.pending=null;
+            this.store.event(id,'clarification_handoff',{},this.now()); key='human';
+          }
+        }
         this.store.transaction(()=>{this.emit(c,say(lang,key),out);this.store.save(c,this.now());});
         return out;
       };
@@ -164,7 +152,7 @@ export class ConversationService {
       }
       if (f.ambiguousSchedule) {
         c.state.pending=null; c.state.draft={};
-        this.store.event(id,'clarification_requested',{},now); return reply('slot');
+        this.store.event(id,'clarification_requested',{},now); return reply('slot',{clarify:true});
       }
       if (c.state.pending && ((c.state.pending.kind==='rto' && f.noCancel) ||
           (c.state.pending.kind==='prepaid' && f.noPrepaid))) {
@@ -178,7 +166,7 @@ export class ConversationService {
       }
       if (f.offTopic && !f.address && !f.rto && !f.prepaid && !f.slot) {
         c.state.pending=null; c.state.draft={};
-        this.store.event(id,'redirected',{},now); return reply('redirect');
+        this.store.event(id,'redirected',{},now); return reply('redirect',{clarify:true});
       }
       if (c.state.pending && f.yes) {
         const {kind,payload}=c.state.pending;
@@ -189,7 +177,7 @@ export class ConversationService {
       if (c.state.pending && f.no) {
         c.state.pending=null; c.state.draft={};
         this.store.event(id,'proposal_declined',{},now);
-        return reply('correction');
+        return reply('correction',{clarify:true});
       }
       if (c.state.pending) {
         const {kind,payload}=c.state.pending;
@@ -205,24 +193,29 @@ export class ConversationService {
         parsed.landmark=text;
       const addressData=!!(parsed.line1 || parsed.landmark || parsed.pincode || parsed.city);
       const addressContext=c.reason==='ADDRESS_ISSUE' || c.state.draft.line1;
-      if ((f.address && addressData) || (addressContext && addressData)) candidates.push('address_update');
+      const scheduleWithIncidentalLandmark=(f.day || f.slot) && !parsed.line1 && !parsed.pincode && !parsed.city;
+      // An incidental landmark in a scheduling message is not a new address.
+      if (!scheduleWithIncidentalLandmark && addressData && ((parsed.line1 && (f.address || addressContext)) ||
+          (addressContext && (parsed.landmark || parsed.pincode || parsed.city))))
+        candidates.push('address_update');
       if (f.rto) candidates.push('rto');
       if (f.prepaid) candidates.push('prepaid');
       if ((f.day || f.slot || (f.delivery && !f.address)) && !f.rto) candidates.push('reattempt');
       if (candidates.includes('rto') && candidates.length>1) {
         c.state.pending=null; c.state.draft={};
-        this.store.event(id,'clarification_requested',{},now); return reply('redirect');
+        this.store.event(id,'clarification_requested',{},now); return reply('redirect',{clarify:true});
       }
       if (!candidates.length && f.yes && c.reason==='COD_NOT_READY') candidates.push('prepaid');
-      if (!candidates.length && f.address) return reply('address');
+      if (!candidates.length && f.address) return reply('address',{clarify:true});
       let kind=candidates.length===1 ? candidates[0] : null;
-      if (candidates.length && this.aiEnabled) {
-        const decision=await arbitrate({hasDay:!!f.day,hasSlot:!!f.slot,hasAddress:addressData,
+      if (candidates.length && this.aiEnabled && process.env.OPENAI_API_KEY) {
+        this.aiBudget ||= new AiBudget(this.store);
+        const decision=await arbitrateIntent(this.aiBudget,c.tenant,c.id,{hasDay:!!f.day,hasSlot:!!f.slot,hasAddress:addressData,
           requestsReturn:f.rto,requestsOnline:f.prepaid},candidates,
           ['CUSTOMER_NOT_REACHABLE','ADDRESS_ISSUE','COD_NOT_READY','CUSTOMER_REFUSED','FUTURE_DELIVERY_REQUESTED'].includes(c.reason)?c.reason:'OTHER');
         if (this.store.optedOut(c.tenant,c.contact_hash)) return [];
         if (decision==='clarify') {
-          this.store.event(id,'clarification_requested',{},now); return reply('redirect');
+          this.store.event(id,'clarification_requested',{},now); return reply('redirect',{clarify:true});
         }
         if (decision) kind=decision;
       }
@@ -233,28 +226,35 @@ export class ConversationService {
           else if (candidates.includes('prepaid')) kind='prepaid';
         }
       }
-      if (!kind) { this.store.event(id,'redirected',{},now); return reply('redirect'); }
+      if (!kind) { this.store.event(id,'redirected',{},now); return reply('redirect',{clarify:true}); }
       if (!this.policy(c).allowed.includes(kind)) {
         c.status='handoff'; this.store.event(id,'policy_handoff',{action:kind},now); return reply('human');
       }
       c.state.pending=null;
       let payload;
       if (kind==='reattempt') {
+        const previous=JSON.stringify(c.state.draft);
         c.state.draft={...c.state.draft,...(f.day?{date:f.day}:{}),...(f.slot?{slot:f.slot}:{})};
         const {date,slot}=c.state.draft;
         if (!validDateChoice(date,slot,now)) {
+          const progress=!(date && slot) && previous!==JSON.stringify(c.state.draft);
           if (date && slot) c.state.draft={};
-          return reply('slot');
+          return reply('slot',{clarify:true,progress});
         }
         payload={date,slot,note:'Customer confirmed via delivery desk'};
       } else if (kind==='address_update') {
+        const previous=JSON.stringify(c.state.draft);
         c.state.draft={...c.state.draft,...Object.fromEntries(Object.entries(parsed).filter(([,v])=>v))};
         const {line1,landmark,pincode}=c.state.draft;
-        if (!line1) return reply('address');
-        if (!landmark) return reply('landmark');
+        const progress=previous!==JSON.stringify(c.state.draft);
+        if (!line1) return reply('address',{clarify:true,progress});
+        if (!landmark) return reply('landmark',{clarify:true,progress});
         if (!/^[1-9]\d{5}$/.test(pincode || '')) {
-          if (pincode) this.store.event(id,'pincode_rejected',{},now);
-          delete c.state.draft.pincode; return reply('pin');
+          if (pincode) {
+            this.store.event(id,'pincode_rejected',{},now);
+            c.state.lastRejectedPin=pincode;
+          }
+          delete c.state.draft.pincode; return reply('pin',{clarify:true,progress:progress && !pincode});
         }
         let pin;
         try { pin=await this.clientFor(c.tenant).pin(pincode); }
@@ -264,16 +264,20 @@ export class ConversationService {
         }
         if (this.store.optedOut(c.tenant,c.contact_hash)) return [];
         if (!pin.valid || !pin.serviceable) {
-          this.store.event(id,'pincode_rejected',{},now); delete c.state.draft.pincode; return reply('pin');
+          const changed=c.state.lastRejectedPin!==pincode;
+          c.state.lastRejectedPin=pincode;
+          this.store.event(id,'pincode_rejected',{},now); delete c.state.draft.pincode;
+          return reply('pin',{clarify:true,progress:changed});
         }
+        delete c.state.lastRejectedPin;
         const city=c.state.draft.city || c.state.city;
-        if (!city) { c.state.awaitingCity=true; return reply('city'); }
+        if (!city) { c.state.awaitingCity=true; return reply('city',{clarify:true,progress}); }
         c.state.awaitingCity=false;
         this.store.event(id,'pincode_validated',{},now);
         payload={line1,landmark,city,pincode};
       } else if (kind==='prepaid') payload={mode:'prepaid'};
       else payload={reason:'Customer confirmed return'};
-      c.state.pending={kind,payload}; c.state.draft={};
+      c.state.pending={kind,payload}; c.state.draft={}; c.state.clarifications=0;
       this.store.transaction(()=>{
         this.store.event(id,'proposal_created',{action:kind},now);
         this.emit(c,say(lang,'confirm',{value:describe(kind,payload,lang)}),out);
@@ -312,6 +316,7 @@ export class ConversationService {
     if (op.status!=='pending') return op.status;
     if (!this.store.claim(id,this.now())) return 'pending';
     const client=this.clientFor(c.tenant);
+    let dispatched=false;
     try {
       const suppressed=()=>op.kind!=='opt_out' && (this.store.optedOut(c.tenant,c.contact_hash) ||
         this.store.operation(id).status==='cancelled');
@@ -336,6 +341,7 @@ export class ConversationService {
       }
       if (!already) {
         this.store.markDispatched(id);
+        dispatched=true;
         await client.write(c.awb,k,p,id,()=>!suppressed());
       }
       this.store.transaction(()=>{
@@ -356,7 +362,9 @@ export class ConversationService {
         this.store.save(c,this.now()); return 'cancelled';
       }
       if (e.retryable || e.code==='network' || e.name==='TimeoutError' || e.name==='TypeError') {
-        const delay=Math.max(e.retryAfterMs || 0,Math.min(3600000,1000*2**Math.min(op.attempts+1,11)));
+        // Verify an ambiguous first write promptly. Later failures back off.
+        const backoff=dispatched && op.attempts===0 ? 250 : Math.min(3600000,1000*2**Math.min(op.attempts+1,11));
+        const delay=Math.max(e.retryAfterMs || 0,backoff);
         this.store.retry(id,this.now()+delay,e.code || 'network');
         c.status='write_pending'; this.store.event(c.id,'write_deferred',{action:op.kind},this.now());
         this.store.save(c,this.now()); return 'pending';

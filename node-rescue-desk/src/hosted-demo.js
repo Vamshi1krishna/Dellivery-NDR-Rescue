@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:
 import { Readable } from 'node:stream';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { createDesk } from './server.js';
+import { localRequestGuard } from './local-rate.js';
 
 const MAX_STATE = 1024 * 1024;
 const derive = (key, label) => createHmac('sha256', key).update(label).digest();
@@ -52,6 +53,7 @@ export function hostedDemoHandler(secret) {
   if (!/^[a-f\d]{64}$/i.test(secret || '')) throw new Error('A 32-byte demo key is required');
   const root = Buffer.from(secret, 'hex');
   const stateKey = derive(root, 'demo-state-v1'), dataKey = derive(root, 'demo-data-v1').toString('hex');
+  const guard=localRequestGuard({limit:120,trustForwarded:process.env.VERCEL==='1'});
   return async function handler(req, res) {
     const reply = (status, body) => {
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
@@ -59,6 +61,8 @@ export function hostedDemoHandler(secret) {
       res.end(JSON.stringify(body));
     };
     if (req.method !== 'POST') return reply(405, { error: 'POST required' });
+    const limited=await guard(req);
+    if (limited) return reply(limited.status,{error:'Too many requests. Please retry later.'});
     if (!String(req.headers['content-type'] || '').toLowerCase().startsWith('application/json'))
       return reply(415, { error: 'JSON required' });
     if (req.headers.origin) {

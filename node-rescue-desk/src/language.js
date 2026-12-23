@@ -1,13 +1,23 @@
 import { istDate, validSlotDate } from './tms.js';
 
 export function normalize(text) {
-  return String(text).normalize('NFKC').replace(/[०-९]/g,c=>String(c.charCodeAt(0)-0x966))
+  return String(text).normalize('NFKC').replace(/[‘’]/g,"'").replace(/[०-९]/g,c=>String(c.charCodeAt(0)-0x966))
     .replace(/[௦-௯]/g,c=>String(c.charCodeAt(0)-0xbe6)).trim();
+}
+// Correct a small set of common command typos without rewriting address fields.
+function intentText(text) {
+  return normalize(text).toLowerCase()
+    .replace(/\b(?:tomorow|tommorow|tommorrow|tmrw)\b/g,'tomorrow')
+    .replace(/\b(?:mornng|moring|mornin)\b/g,'morning')
+    .replace(/\b(?:aftrnoon|afternon)\b/g,'afternoon')
+    .replace(/\b(?:evning|eveing)\b/g,'evening')
+    .replace(/\b(?:pincod|pinocde)\b/g,'pincode')
+    .replace(/\b(?:subah)\b/g,'subah');
 }
 export function detectLanguage(text, current='en') {
   if (/[\u0b80-\u0bff]/u.test(text)) return 'ta';
   if (/[\u0900-\u097f]/u.test(text)) return 'hi';
-  if (/\b(haan|han|nahi|nahin|kal|parso|subah|dopahar|shaam|sham|karo|karna|bhej|paas|galat|chahiye|mujhe|theek|maine|ghar|tha|lunga|lunga|toh|bhaiya|wala|paisa)\b/i.test(text)) return 'hinglish';
+  if (/\b(haan|han|nahi|nahin|kal|parso|subah|dopahar|shaam|sham|karo|karna|bhej|bhejdo|bhejna|band karo|paas|galat|chahiye|mujhe|theek|maine|ghar|tha|lunga|toh|bhaiya|wala|paisa)\b/i.test(text)) return 'hinglish';
   // Keep short acknowledgements in the current language, while allowing a
   // customer to switch languages in a substantive message.
   if (/\b(tomorrow|today|morning|afternoon|evening|please|delivery|deliver|address|landmark|pincode|payment|cancel|ordered|return|online|refused)\b/i.test(text) &&
@@ -18,12 +28,14 @@ export function languageFromPreference(p) {
   return ['en','hi','hinglish','ta'].includes(p) ? p : 'en';
 }
 export function signals(input, now=Date.now()) {
-  const t=normalize(input).toLowerCase();
-  const stop = /^\s*((please\s+)?stop(\s+(please|now))?|unsubscribe|opt me out|संदेश बंद|बंद करो|நிறுத்து|நிறுத்துங்கள்)[\s.!।]*$/iu.test(t) ||
+  const t=intentText(input);
+  const command=t.replace(/^[\s,;:!?.।…]+|[\s,;:!?.।…]+$/gu,'');
+  const stop = /^(?:(?:please\s+)?stop(?:\s+(?:please|now))?|unsubscribe|opt me out|(?:please\s+)?band karo|(?:कृपया\s+)?बंद (?:करो|करें|कीजिए)|நிறுத்து|நிறுத்துங்கள்)$/iu.test(command) ||
     /^(?:please\s+)?stop[,!.]\s*/i.test(t) ||
-    /\b(stop (messaging|contacting|texting) me|remove me from (the )?list|stop bhejna|message (karna )?band karo)\b|मुझे (?:मैसेज|संदेश) मत (?:भेजो|भेजें)|எனக்கு (?:செய்தி|மெசேஜ்) அனுப்ப வேண்டாம்/iu.test(t);
+    /\b(?:stop (?:messaging|contacting|texting|calling) me|stop sending me (?:messages|texts)|(?:don't|do not) (?:message|text|contact|call) me|remove me from (?:the )?list|stop bhejna|(?:messages?|sms|text|msg) (?:karna )?band (?:karo|karein|kijiye)|(?:message|msg|sms) mat bhej(?:o|na|iye))\b/iu.test(t) ||
+    /(?:मुझे|अब|और|फिर)?\s*(?:मैसेज|मेसेज|संदेश) (?:मत (?:भेजो|भेजें|भेजना)|भेजना बंद (?:करो|करें|कीजिए)|बंद (?:करो|करें|कीजिए))|(?:செய்தி|மெசேஜ்|மெஸேஜ்) (?:அனுப்ப வேண்டாம்|அனுப்பாதீர்கள்|அனுப்பாதீங்க)|(?:செய்தி அனுப்புவதை|மெசேஜ் அனுப்புவதை) நிறுத்த/iu.test(t);
   const abuse = /\b(idiots?|stupid|useless|worst company|go to hell|pagal|bekaar|dimaag mat khao|fuck\w*|shit\w*|bastard\w*)\b|बेकार|बेवकूफ|परेशान मत करो|तंग मत करो|பயனற்ற|தொல்லை செய்யாதீர்கள்|முட்டாள்/iu.test(t);
-  const promise = /\b(discount|refund|free delivery|free shipping|chh?oot|chut)\b|छूट|रिफंड|मुफ़्त|मुफ्त|தள்ளுபடி|பணம் திரும்ப|இலவச/iu.test(t);
+  const promise = /\b(discounts?|refund(?:s|ed|ing)?|money back|cashback|free delivery|free shipping|chh?oot|chut)\b|छूट|रिफंड|पैसे वापस|मुफ़्त|मुफ्त|தள்ளுபடி|பணம் திரும்ப|இலவச/iu.test(t);
   const noCancel=/\b(?:don.t|do not|never|not|no need to)\s+(?:want to\s+)?(?:cancel|return|refuse)\b|\b(?:cancel|return)\s+mat\b|रद्द मत|वापस मत|ரத்து செய்ய வேண்டாம்/iu.test(t);
   const noPrepaid=/\b(?:don.t|do not|not|never|no)\s+(?:want to\s+)?(?:switch to\s+|pay\s+)?(?:prepaid|online|cashless|upi)\b|\b(?:online|prepaid|upi)\s+(?:nahi|nahin|mat)\b|ऑनलाइन[^।,]{0,20}(?:नहीं|मत)|ஆன்லைன[^,.]{0,24}வேண்டாம்/iu.test(t);
   const rto = !noCancel && /\b(cancel( it| this| my order)?|never ordered|not ordered|didn.t order|did not order|don.t want (it|this|the order|delivery)|do not want (it|this|the order|delivery)|refuse|return it|order hi nahi|order nahi kiya|wapas (le|bhej)|radd karo)\b|ऑर्डर नहीं (किया|करा)|रद्द|वापस ले|नहीं चाहिए|ஆர்டர் செய்யவில்லை|ரத்து|திருப்பி அனுப்ப/iu.test(t) &&
@@ -41,7 +53,7 @@ export function signals(input, now=Date.now()) {
   return {stop,abuse,promise,rto,prepaid,address,delivery,day,slot,yes,no,offTopic,decline,ambiguousSchedule,noCancel,noPrepaid};
 }
 export function extractDay(text, now=Date.now()) {
-  const t=normalize(text).toLowerCase();
+  const t=intentText(text);
   const explicit=t.match(/\b(\d{4}-\d{2}-\d{2})\b/);
   if (explicit) return explicit[1];
   let offset=null;
@@ -52,14 +64,16 @@ export function extractDay(text, now=Date.now()) {
   return offset===null ? null : istDate(now,offset);
 }
 export function extractSlot(text) {
+  text=intentText(text);
   if (/\b(morning|subah|savere)\b|सुबह|सवेरे|காலை/u.test(text)) return 'morning';
   if (/\b(afternoon|dopahar|dophar)\b|दोपहर|दोपहेर|மதியம்|பிற்பகல்/u.test(text)) return 'afternoon';
   if (/\b(evening|shaam|sham)\b|शाम|மாலை/u.test(text)) return 'evening';
   return null;
 }
 const clean = s => (s || '').replace(/^[\s,.:;।-]+|[\s,.:;।-]+$/gu,'').trim();
+const looksLikeAddress = s => /(?:\b(?:flat|house|plot|street|road|lane|sector)\b|\b[a-z]-\d|\d.*[,，]|मकान|घर|வீடு|வீட்ட)/iu.test(s || '');
 export function parseAddress(text) {
-  let t=normalize(text);
+  let t=normalize(text).replace(/\b(?:pincod|pinocde)\b/gi,'pincode');
   const cityMatch=t.match(/(?:^|[,，;]\s*)(?:city|शहर|நகரம்)\s*[:=]\s*([\p{L}\p{M} .-]{2,80})(?=\s*[,，;]|$)/iu);
   const city=cityMatch ? cityMatch[1].trim() : null;
   if (cityMatch) t=t.replace(cityMatch[0],', ');
@@ -70,7 +84,12 @@ export function parseAddress(text) {
     .replace(/^(?:full address|correct address|address|पता|முகவரி)\s*[:：]\s*/iu,'')
     .replace(/^(?:it is|it's|address is)\s+/iu,'');
   let line1=null, landmark=null, m;
-  if ((m=t.match(/^(?:near|nearby|landmark(?: is)?|लैंडमार्क|அடையாளம்)\s*[:\-]?\s+(.+)$/iu))) {
+  const explicit=t.match(/(?:^|[,，;])\s*(?:landmark(?:\s+(?:is|near|nearby))?|लैंडमार्क|அடையாளம்)\s*[:\-]?\s+(.+)$/iu);
+  if (explicit) {
+    const prefix=clean(t.slice(0,explicit.index));
+    line1=looksLikeAddress(prefix)?prefix:null;
+    landmark=clean(explicit[1]);
+  } else if ((m=t.match(/^(?:near|nearby|landmark(?: is)?|लैंडमार्क|அடையாளம்)\s*[:\-]?\s+(.+)$/iu))) {
     landmark=clean(m[1]);
   } else if ((m=t.match(/^([^,，]+?)\s+(?:ke paas|के पास|அருகில்|பக்கத்தில்)$/iu))) {
     landmark=clean(m[1]);
@@ -82,8 +101,9 @@ export function parseAddress(text) {
     line1=clean(m[1]); landmark=clean(m[2]);
   } else {
     const cleaned=clean(t);
-    if (/(?:\b(?:flat|house|plot|[a-z]-\d|street|road|lane|sector)\b|\d.*[,，]|मकान|घर|வீடு)/iu.test(cleaned) && cleaned.length>=5) line1=cleaned;
+    if (looksLikeAddress(cleaned) && cleaned.length>=5) line1=cleaned;
   }
+  if (line1 && !looksLikeAddress(line1)) line1=null;
   return {line1,landmark,pincode:pin,...(city?{city}:{})};
 }
 
