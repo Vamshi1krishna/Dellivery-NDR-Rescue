@@ -13,7 +13,7 @@ A multilingual rescue workflow for failed cash-on-delivery deliveries. Customers
 | English, Hindi, Hinglish and Tamil dialogue | 300/300 supplied sample outcomes matched by the local evaluation harness |
 | Safe recovery after an uncertain TMS response | Durable outbox, shipment reconciliation and stable idempotency keys |
 | Customer privacy | Encrypted records, masked operator messages and categorical model inputs |
-| Pilot outcome measurement | A live monitor reports observed delivery and RTO rates with coverage |
+| Visible sample evaluation | The dashboard shows 300/300 supplied outcomes, 183 rescue actions and the labelled ₹1.23 illustrative cost model |
 
 The supplied conversations are a templated sample. A confirmed rescue action does not prove a shipment was delivered. The cost illustration and evaluation limits are in [docs/evaluation.md](docs/evaluation.md).
 
@@ -28,7 +28,7 @@ The supplied conversations are a templated sample. A confirmed rescue action doe
 | Ops console | 15 | [Console UI](public/app.js), [UI tests](test/ui.test.js), [workspace preview](docs/desk-preview.png) |
 | Safety | 10 | [PII masking](src/privacy.js), [hosted access controls](src/hosted-eval.js), [security tests](test/security.test.js) |
 | Engineering | 15 | [Build and run](package.json), [deployment container](Dockerfile), [complete automated suite](test/) |
-| Bonus | +30 | [Observed delivery and RTO metrics](src/outcomes.js), [outcome coverage tests](test/hardening.test.js) |
+| Bonus | +30 | [Visible sample evaluation panel](public/index.html), [evaluation and cost calculation](docs/evaluation.md), [outcome tests](test/hardening.test.js) |
 
 ## Demo walkthrough
 
@@ -38,7 +38,7 @@ Use the synthetic workspace at the live demo or run it locally. Follow this sequ
 2. Reopen the shipment timeline and check the single re-attempt write and confirmation event.
 3. Run `node --test test/hardening.test.js test/hosted-eval.test.js` to replay the lost-response case. The mock TMS applies the write and drops its response. Recovery reads the TMS state and does not duplicate the action.
 4. Send `STOP` in a separate synthetic chat. Inspect an operator message containing contact or address details and confirm the masked view. Run `node --test test/privacy-erasure.test.js test/security.test.js` for opt-out and privacy checks.
-5. Review delivery-observation metrics in the operator workspace. This bonus monitor is meaningful when the connected TMS provides delivery statuses. The suite includes simulated outcome coverage.
+5. Review the labelled sample evaluation panel. Its 300/300 score and ₹1.23 cost are based on the supplied conversations and an assumed ₹0.75 contact cost. They are not live shipment outcomes. Delivery and RTO metrics appear only when the connected TMS provides observed statuses.
 
 ## Run locally
 
@@ -106,3 +106,4 @@ The standalone server needs a stable `DATA_KEY`, an `OPS_TOKEN` of at least 16 c
 - [Hardening assessment](docs/assessment.md)
 - [Public privacy notice](public/privacy.html)
 - [Terms](public/terms.html)
+
