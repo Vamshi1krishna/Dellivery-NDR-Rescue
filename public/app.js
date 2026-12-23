@@ -7,6 +7,8 @@ const languageNames={en:'English',hi:'Hindi',hinglish:'Hinglish',ta:'Tamil'};
 const outcomeNames={reattempt:'Re-attempt scheduled',address_update:'Address updated',prepaid:'Prepaid link requested',rto:'Return confirmed'};
 const proposalNames={reattempt:'the re-attempt',address_update:'the address update',prepaid:'the switch to prepaid',rto:'the return'};
 let selected=null, pane='chat', screen='desk', pages=1, queue=[], detail=null, queueSig='', detailSig='', busy=false;
+const detailCache=new Map();
+const detailRequests=new Map();
 let refreshQueued=false, queueVersion=0;
 // Remove tokens stored by older versions. Operator sessions now use HttpOnly cookies.
 try {
@@ -30,7 +32,7 @@ function notice(text){$('notice').textContent=text;$('notice').classList.toggle(
 async function api(path,options={}){
   const r=await deskFetch(path,{...options,headers:{'Content-Type':'application/json',...options.headers}});
   if(r.status===401){
-    queue=[];selected=null;detail=null;queueSig='';detailSig='';renderQueue();
+    queue=[];selected=null;detail=null;detailCache.clear();queueSig='';detailSig='';renderQueue();
     $('detail').classList.add('hidden');$('empty-detail').classList.remove('hidden');
     $('messages').replaceChildren();$('timeline').replaceChildren();$('activity-list').replaceChildren();
     for(const id of ['m-contacted','m-resolved','m-rescued','m-time','m-cost'])$(id).textContent='–';
@@ -54,6 +56,13 @@ function renderQueue(){
     const reason=node('span','reason-text reason-column',reasonName);
     const st=node('span','queue-status');st.append(status(c.status));row.append(id,reason,st);
     row.addEventListener('click',()=>select(c.id));root.append(row);
+    let hoverTimer;
+    row.addEventListener('pointerenter',()=>{
+      clearTimeout(hoverTimer);
+      hoverTimer=setTimeout(()=>{void requestDetail(c.id).catch(()=>{});},110);
+    });
+    row.addEventListener('pointerleave',()=>clearTimeout(hoverTimer));
+    row.addEventListener('focus',()=>{void requestDetail(c.id).catch(()=>{});});
   }
 }
 async function loadQueue(){
@@ -103,10 +112,35 @@ function showPane(){
     $(id).classList.toggle('selected',on);$(id).setAttribute('aria-selected',String(on));$(id).tabIndex=on?0:-1;
   }
 }
-async function loadDetail(){
+function rememberDetail(id,c){
+  detailCache.delete(id);detailCache.set(id,c);
+  while(detailCache.size>16) detailCache.delete(detailCache.keys().next().value);
+  return c;
+}
+function requestDetail(id){
+  if(detailRequests.has(id))return detailRequests.get(id);
+  const request=api('/api/ops/conversations/'+id).then(c=>rememberDetail(id,c))
+    .finally(()=>detailRequests.delete(id));
+  detailRequests.set(id,request);
+  return request;
+}
+function loadDetail(){
   if(!selected){$('detail').classList.add('hidden');$('empty-detail').classList.remove('hidden');return;}
-  const id=selected, c=await api('/api/ops/conversations/'+id);
-  if(id!==selected)return;
+  const id=selected, cached=detailCache.get(id), summary=queue.find(item=>item.id===id);
+  if(cached) renderDetail(cached);
+  else {
+    if(summary) renderDetail({...summary,chat_token:null,messages:[],timeline:[]},{loading:true});
+  }
+  // Queue rows carry the case update time. Avoid another Blob read on each poll
+  // when the selected case has not changed, and refresh any stale details off-path.
+  if(cached && summary?.updated_at===cached.updated_at)return;
+  void requestDetail(id).then(c=>{
+    if(id===selected)renderDetail(c);
+  }).catch(e=>{
+    if(id===selected && e.message!=='Operations sign-in required')notice(e.message);
+  });
+}
+function renderDetail(c,{loading=false}={}){
   detail=c;
   const sig=JSON.stringify(c);
   if(sig===detailSig)return;
@@ -124,16 +158,17 @@ async function loadDetail(){
   $('human-tools').classList.toggle('hidden',c.status!=='human' || c.source==='poll');
   if(c.source==='poll' && c.status==='human')
     $('next-action').textContent='Automation is paused. Continue through the verified customer channel.';
-  renderMessages(c.messages);renderTimeline(c.timeline);showPane();
+  if(loading){const root=$('messages');root.replaceChildren(node('div','conversation-loading','Loading conversation…'));}
+  else renderMessages(c.messages);
+  renderTimeline(c.timeline);showPane();
 }
 function select(id){
   selected=id;detailSig='';pane='chat';screen='desk';switchScreen();renderQueue();
   $('action-form').classList.add('hidden');
-  void loadDetail().then(()=>{
-    if(selected===id && screen==='desk' && matchMedia('(max-width: 860px)').matches){
-      $('detail-panel').focus({preventScroll:true});$('detail-panel').scrollIntoView({behavior:scrollBehavior(),block:'start'});
-    }
-  }).catch(e=>notice(e.message));
+  loadDetail();
+  if(matchMedia('(max-width: 860px)').matches){
+    $('detail-panel').focus({preventScroll:true});$('detail-panel').scrollIntoView({behavior:scrollBehavior(),block:'start'});
+  }
 }
 async function metrics(){
   const m=await api('/api/ops/metrics');
@@ -179,7 +214,7 @@ async function refresh(){
   finally{busy=false;if(refreshQueued){refreshQueued=false;void refresh();}}
 }
 async function action(fn){
-  try{notice('');await fn();detailSig='';await refresh();}
+  try{notice('');await fn();detailCache.delete(selected);detailSig='';await refresh();}
   catch(e){notice(e.message);}
 }
 $('nav-desk').onclick=()=>{screen='desk';switchScreen();void refresh();};

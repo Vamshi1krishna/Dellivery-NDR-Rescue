@@ -10,12 +10,14 @@
 | Bare conversation IDs could submit customer turns | Require an expiring signed capability scoped to the evaluation or customer channel. Hosted service calls reject a bare ID. Evaluation records never enter live queue or KPI data. | `test/security.test.js`, `test/hosted-eval.test.js`, `test/http.test.js` |
 | Operator views exposed private details | Mask phone numbers, email, pincodes, links and address text at the operator response boundary. Logs omit message content and model requests use categorical features. | `test/conversation-edge-cases.test.js`, `test/hardening.test.js` |
 | Workspace index stopped growing at one large blob | Replaced the single-object index with compare-and-swap sharding and tested 5,200 synthetic poll records. | `test/workspace-index.test.js` |
+| Ticket selection waited for remote detail reads | Queue summaries render immediately, recent details are reused, and detail refreshes run without blocking the queue. Hover and keyboard focus start a short-delay prefetch. | `test/ui.test.js` |
 | Feature gating took the workspace down with evaluation hooks | The live workspace and evaluation APIs have independent feature flags. | `test/security.test.js` |
 | Lost responses, retries and duplicate actions | Persist the write intent, reconcile shipment state and reuse its idempotency key before any retry. | `test/hosted-eval.test.js`, `test/hardening.test.js` |
 
 ## Current results
 
-- Automated suite passed **59 tests** on the latest complete run. Re-run `npm test` after subsequent edits.
+- Automated suite passed **62 tests** on the latest complete run.
+- Ticket selection and refresh stay interactive while a remote detail request remains pending. The current test verifies responsiveness under an intentionally unresolved detail read. Real hosted latency should be measured again after deployment.
 - The supplied 300 conversation sample produced **300/300** gold-action matches. Details and cost assumptions are in [evaluation](evaluation.md).
 - Workspace sharding retained 5,200 generated poll records while excluding legacy evaluation records.
 - Live hosted sandbox smoke tests are available as scripts. A fresh post-change production deployment smoke run is still required before claiming that the updated version is live.

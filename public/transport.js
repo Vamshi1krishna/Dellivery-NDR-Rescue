@@ -71,11 +71,9 @@ if (hostedDesk) document.addEventListener('DOMContentLoaded', () => {
   if (liveWorkspace) {
     const link=document.getElementById('workspace-link');
     if (link) { link.href='/';link.textContent='Synthetic demo'; }
-    const bar=document.createElement('aside'), copy=document.createElement('span'), logout=document.createElement('button');
-    bar.className='demo-banner'; copy.textContent='Protected live workspace · Transport-linked shipments';
-    logout.type='button'; logout.textContent='Sign out';
-    logout.onclick=()=>void globalThis.endOpsSession?.();
-    bar.append(copy,logout);document.body.prepend(bar);return;
+    const logout=document.getElementById('local-signout');
+    if(logout) logout.classList.remove('hidden');
+    return;
   }
   if (liveCustomer) return;
   const footer = document.querySelector('.page-footer');

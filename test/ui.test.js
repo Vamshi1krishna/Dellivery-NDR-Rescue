@@ -60,12 +60,42 @@ test('selected case presents the next action for each state',()=>{
   assert.match(ui.run("nextAction({status:'resolved',outcome:'prepaid'})"),/Prepaid link requested/);
   assert.match(ui.run("nextAction({status:'opted_out'})"),/suppressed/);
 });
+test('ticket selection paints its queue summary before loading the detail response',async()=>{
+  const ui=environment(); let resolveFetch;
+  ui.context.fetch=()=>new Promise(resolve=>{resolveFetch=resolve;});
+  ui.run("queue=[{id:'case-1',awb:'DLV123',brand:'Example',reason:'ADDRESS_ISSUE',language:'en',status:'handoff'}];select('case-1')");
+  assert.equal(ui.elements.get('detail-awb').textContent,'DLV123');
+  assert.match(ui.elements.get('next-action').textContent,/Review the conversation/);
+  assert.equal(ui.elements.get('messages').children[0].textContent,'Loading conversation…');
+  resolveFetch({status:200,ok:true,json:async()=>({id:'case-1',awb:'DLV123',brand:'Example',reason:'ADDRESS_ISSUE',language:'en',
+    status:'handoff',source:'poll',chat_token:null,messages:[{role:'agent',text:'Welcome'}],timeline:[]})});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(ui.elements.get('messages').children[0].children[0].textContent,'Welcome');
+});
+test('queue refresh does not wait for a remote ticket detail read',async()=>{
+  const ui=environment();let detailStarted=false;
+  const response=data=>({status:200,ok:true,json:async()=>data});
+  ui.context.fetch=path=>{
+    if(path==='/api/ops/metrics')return Promise.resolve(response({contacted:1,resolved:0,rescuedPct:0,
+      medianMinutes:null,costPerRescueINR:null,mode:'tms',poll:{running:false}}));
+    if(String(path).startsWith('/api/ops/conversations?'))return Promise.resolve(response({conversations:[{
+      id:'case-1',awb:'DLV123',brand:'Example',reason:'ADDRESS_ISSUE',language:'en',status:'handoff',updated_at:'2026-12-21T00:00:00Z'
+    }]}));
+    detailStarted=true;
+    return new Promise(()=>{});
+  };
+  await ui.run('busy=false; refresh()');
+  assert.equal(detailStarted,true);
+  assert.equal(ui.elements.get('detail-awb').textContent,'DLV123');
+  assert.equal(ui.elements.get('messages').children[0].textContent,'Loading conversation…');
+});
 test('case detail exposes takeover tools and switches timeline tabs',async()=>{
   const ui=environment();
   const record={id:'case-1',awb:'DLV123',brand:'Example',reason:'ADDRESS_ISSUE',language:'ta',
     status:'human',source:'demo',chat_token:'test-capability',messages:[],timeline:[]};
   ui.context.fetch=async()=>({status:200,ok:true,json:async()=>record});
-  await ui.run("selected='case-1'; loadDetail()");
+  ui.run("selected='case-1'; loadDetail()");
+  await new Promise(resolve=>setImmediate(resolve));
   assert.equal(ui.elements.get('detail-awb').textContent,'DLV123');
   assert.match(ui.elements.get('detail-meta').textContent,/Tamil/);
   assert.match(ui.elements.get('next-action').textContent,/delivery desk/);
@@ -104,4 +134,19 @@ test('hosted demo keeps reset in the footer without a top banner',async()=>{
   await reset.onclick();
   assert.equal(storage.has('dellivery-synthetic-state-v1'),false);
   assert.equal(reloaded,true);
+});
+
+test('live workspace keeps sign-out without the protected transport banner',()=>{
+  const transport=readFileSync(join(root,'public/transport.js'),'utf8');
+  const link=new Element('a'), signout=new Element('button'); signout.className='hidden';
+  let ready,prepended=false;
+  const document={addEventListener:(event,fn)=>{if(event==='DOMContentLoaded')ready=fn;},
+    getElementById:id=>id==='workspace-link'?link:id==='local-signout'?signout:null,
+    querySelector:()=>null,createElement:tag=>new Element(tag),body:{prepend:()=>{prepended=true;}}};
+  const context=vm.createContext({document,navigator:{},location:{hostname:'example.vercel.app',pathname:'/ops'}});
+  vm.runInContext(transport,context); ready();
+  assert.equal(prepended,false);
+  assert.equal(signout.className,'');
+  assert.equal(link.href,'/');
+  assert.doesNotMatch(transport,/Protected live workspace · Transport-linked shipments/);
 });
