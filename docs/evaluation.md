@@ -19,7 +19,7 @@ Overall sample outcome accuracy was **100%**. The run contained **183 confirmed 
 
 ## Cost illustration
 
-The project does not have measured channel, model or hosting costs for this sample. For a transparent example, assume 300 customer contacts at ₹0.75 per contact. That gives ₹225 in contact cost. Dividing by 183 confirmed rescue actions gives **₹1.23 per rescue action**. This is an assumption-based illustration, not a measured operating result. The live dashboard leaves cost blank until actual cost inputs are available. A rescue action may still end in RTO.
+The project does not have measured channel, model or hosting costs for this sample. For a transparent example, assume 300 customer contacts at ₹0.75 per contact. That gives ₹225 in contact cost. Dividing by 183 confirmed rescue actions gives **₹1.23 per rescue action**. This is an assumption-based illustration, not a measured operating result. The local synthetic dashboard labels its default ₹0.75/contact assumption as a demo estimate. The hosted TMS workspace leaves cost blank until actual cost inputs are available. A rescue action may still end in RTO.
 
 ## Reproduce
 
