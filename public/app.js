@@ -178,9 +178,10 @@ function select(id){
 async function metrics(){
   const m=await api('/api/ops/metrics');
   $('m-contacted').textContent=m.contacted.toLocaleString('en-IN');$('m-resolved').textContent=m.resolved.toLocaleString('en-IN');
-  $('m-rescued').textContent=m.rescuedPct+'%';$('m-time').textContent=m.medianMinutes===null?'–':m.medianMinutes+' min';
-  $('m-cost').textContent=m.costPerRescueINR===null?'Rescue actions / resolved':
-    '₹'+m.costPerRescueINR.toFixed(2)+' / rescue'+(m.costIsDemo?' · demo estimate':' · estimate');
+  $('m-rescued').textContent=m.rescued.toLocaleString('en-IN');
+  $('m-time').textContent=m.medianMinutes===null || m.medianMinutes<=0?'–':m.medianMinutes+' min';
+  $('m-cost').textContent=m.costIsDemo?'Operational cost not measured':m.costPerRescueINR===null?'Cost unavailable':
+    '₹'+m.costPerRescueINR.toFixed(2)+' / action · estimate';
   $('mode').textContent=m.mode==='demo'?'Synthetic demo':m.poll.running?'Syncing TMS':'TMS connected';
   const d=m.deliveryOutcomes;
   $('outcome-summary').classList.toggle('hidden',!d || !d.tracked);
@@ -293,3 +294,4 @@ if(!liveWorkspace && (typeof hostedDesk==='undefined' || !hostedDesk)){
 }
 void brands().catch(()=>{});void refresh();
 setInterval(()=>{if(!document.hidden && !$('login-dialog').open)void refresh();},liveWorkspace?20000:5000);
+
