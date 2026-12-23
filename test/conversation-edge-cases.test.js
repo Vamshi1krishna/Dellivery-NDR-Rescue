@@ -38,6 +38,17 @@ test('review phrases keep opt-out, confirmation, money, prepaid, return and re-a
   assert.equal(tamil.delivery,true); assert.equal(tamil.day,'2026-12-24'); assert.equal(tamil.slot,'morning');
   const date=signals('deliver on 26th morning',now);
   assert.equal(date.delivery,true); assert.equal(date.day,'2026-12-26'); assert.equal(date.slot,'morning');
+  assert.equal(signals('deliver on 26th main road',now).day,null);
+});
+
+test('additional reviewed opt-outs, confirmations and return phrases are recognized',()=>{
+  for(const phrase of ['no more messages please',"don't send me any messages",'मुझे संदेश न भेजें'])
+    assert.equal(signals(phrase).stop,true,phrase);
+  for(const phrase of ['haanji','bilkul','ok sir','yes confirm','ஆமா'])
+    assert.equal(signals(phrase).yes,true,phrase);
+  for(const phrase of ['please return this order','mujhe parcel nahi lena','எனக்கு தேவையில்லை'])
+    assert.equal(signals(phrase).rto,true,phrase);
+  assert.equal(signals('tomorrow deliver kar dunga').prepaid,false);
 });
 
 test('weekday and clock choices are interpreted then checked against delivery policy',()=>{
