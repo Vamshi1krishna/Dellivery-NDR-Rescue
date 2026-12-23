@@ -89,6 +89,14 @@ test('queue refresh does not wait for a remote ticket detail read',async()=>{
   assert.equal(ui.elements.get('detail-awb').textContent,'DLV123');
   assert.equal(ui.elements.get('messages').children[0].textContent,'Loading conversation…');
 });
+test('ticket prefetch stays bounded while keyboard focus moves through the queue',()=>{
+  const ui=environment();let requests=0;
+  ui.context.fetch=()=>{requests++;return new Promise(()=>{});};
+  ui.run("queue=[1,2,3].map(n=>({id:'case-'+n,awb:'DLV'+n,brand:'Example',reason:'ADDRESS_ISSUE',status:'handoff'}));renderQueue()");
+  for(const row of ui.elements.get('queue').children)row.listeners.focus();
+  assert.equal(requests,2);
+  assert.equal(ui.run('detailRequests.size'),2);
+});
 test('case detail exposes takeover tools and switches timeline tabs',async()=>{
   const ui=environment();
   const record={id:'case-1',awb:'DLV123',brand:'Example',reason:'ADDRESS_ISSUE',language:'ta',

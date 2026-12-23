@@ -9,7 +9,7 @@ const proposalNames={reattempt:'the re-attempt',address_update:'the address upda
 let selected=null, pane='chat', screen='desk', pages=1, queue=[], detail=null, queueSig='', detailSig='', busy=false;
 const detailCache=new Map();
 const detailRequests=new Map();
-let refreshQueued=false, queueVersion=0;
+let refreshQueued=false, queueVersion=0, detailPrefetches=0;
 // Remove tokens stored by older versions. Operator sessions now use HttpOnly cookies.
 try {
   sessionStorage.removeItem?.('dellivery-live-ops-token');
@@ -59,10 +59,10 @@ function renderQueue(){
     let hoverTimer;
     row.addEventListener('pointerenter',()=>{
       clearTimeout(hoverTimer);
-      hoverTimer=setTimeout(()=>{void requestDetail(c.id).catch(()=>{});},110);
+      hoverTimer=setTimeout(()=>warmDetail(c.id),110);
     });
     row.addEventListener('pointerleave',()=>clearTimeout(hoverTimer));
-    row.addEventListener('focus',()=>{void requestDetail(c.id).catch(()=>{});});
+    row.addEventListener('focus',()=>warmDetail(c.id));
   }
 }
 async function loadQueue(){
@@ -123,6 +123,11 @@ function requestDetail(id){
     .finally(()=>detailRequests.delete(id));
   detailRequests.set(id,request);
   return request;
+}
+function warmDetail(id){
+  if(detailCache.has(id) || detailRequests.has(id) || detailPrefetches>=2)return;
+  detailPrefetches++;
+  void requestDetail(id).catch(()=>{}).finally(()=>{detailPrefetches--;});
 }
 function loadDetail(){
   if(!selected){$('detail').classList.add('hidden');$('empty-detail').classList.remove('hidden');return;}
