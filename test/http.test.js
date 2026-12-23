@@ -75,7 +75,8 @@ test('HTTP eval hooks act on the supplied TMS and survive a lost write response'
     const attempt=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{"text":"cancel my order"}'});
     assert.equal(attempt.status,200);
     assert.equal((await fetch(base+'/api/chat/'+start.conversation_id)).status,404);
-    assert.equal((await fetch(base+'/api/eval/conversations/'+start.conversation_id.slice(0,-1)+'A/messages',{
+    const tampered=start.conversation_id.slice(0,-1)+(start.conversation_id.endsWith('A')?'B':'A');
+    assert.equal((await fetch(base+'/api/eval/conversations/'+tampered+'/messages',{
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:'yes'})})).status,404);
     const rebound=await new Promise((resolve,reject)=>{
       http.get(base+'/api/ops/metrics',{headers:{Host:'untrusted.example'}},res=>{

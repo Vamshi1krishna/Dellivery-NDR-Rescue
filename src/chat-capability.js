@@ -15,8 +15,10 @@ export function issueChatCapability(id,key,{expiresAt=Date.now()+CHAT_LIFETIME_M
 }
 export function readChatCapability(token,key,{now=Date.now()}={}) {
   if (typeof token!=='string' || !/^[A-Za-z0-9_-]{75}$/.test(token)) return null;
-  const bytes=Buffer.from(token,'base64url'), payload=bytes.subarray(0,24), id=bytes.subarray(0,16), supplied=bytes.subarray(24);
-  if (bytes.length!==56 || !timingSafeEqual(supplied,tag(payload,key)) ||
+  const bytes=Buffer.from(token,'base64url');
+  if (bytes.length!==56 || bytes.toString('base64url')!==token) return null;
+  const payload=bytes.subarray(0,24), id=bytes.subarray(0,16), supplied=bytes.subarray(24);
+  if (!timingSafeEqual(supplied,tag(payload,key)) ||
       bytes.readBigUInt64BE(16)<=BigInt(now)) return null;
   const hex=id.toString('hex');
   return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');

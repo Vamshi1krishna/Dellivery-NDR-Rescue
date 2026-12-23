@@ -29,6 +29,11 @@ test('chat capabilities expire and authenticate the case with a 256-bit tag',()=
   assert.equal(readChatCapability(token,key,{now:Date.now()+25*60*60*1000}),null);
   const changed=(token[0]==='A'?'B':'A')+token.slice(1);
   assert.equal(readChatCapability(changed,key),null);
+  const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  const last=alphabet.indexOf(token.at(-1));
+  const noncanonical=token.slice(0,-1)+alphabet[last^1];
+  assert.deepEqual(Buffer.from(noncanonical,'base64url'),Buffer.from(token,'base64url'));
+  assert.equal(readChatCapability(noncanonical,key),null);
 });
 
 test('rate limits are shared across instances and store no raw IP or capability',async()=>{
