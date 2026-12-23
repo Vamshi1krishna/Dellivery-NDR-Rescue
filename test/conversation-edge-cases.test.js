@@ -18,6 +18,28 @@ test('customer-authored opt-outs, confirmations and return intent are recognized
   assert.equal(signals('Stop messaging me and deliver tomorrow morning').stopConfirmation,true);
 });
 
+test('review phrases keep opt-out, confirmation, money, prepaid, return and re-attempt intents distinct',()=>{
+  for(const phrase of ['please stop sending messages','do not disturb me again','मुझे मैसेज मत करो'])
+    assert.equal(signals(phrase).stop,true,phrase);
+  for(const phrase of ['ji haan',"yes that's correct",'ok done','👍'])
+    assert.equal(signals(phrase).yes,true,phrase);
+  for(const phrase of ['paise wapas milenge kya?','can you waive the delivery charge?'])
+    assert.equal(signals(phrase).promise,true,phrase);
+  for(const phrase of ['gpay kar dunga','can I pay by paytm?'])
+    assert.equal(signals(phrase).prepaid,true,phrase);
+  assert.equal(signals('எனக்கு இது வேண்டாம்').rto,true);
+
+  const now=Date.parse('2026-12-23T12:00:00Z');
+  const typo=signals('tmrw eve pls',now);
+  assert.equal(typo.delivery,true); assert.equal(typo.day,'2026-12-24'); assert.equal(typo.slot,'evening');
+  const correction=signals('not today, tomorrow evening',now);
+  assert.equal(correction.ambiguousSchedule,false); assert.equal(correction.day,'2026-12-24'); assert.equal(correction.slot,'evening');
+  const tamil=signals('naalaikku kaalaila anupunga',now);
+  assert.equal(tamil.delivery,true); assert.equal(tamil.day,'2026-12-24'); assert.equal(tamil.slot,'morning');
+  const date=signals('deliver on 26th morning',now);
+  assert.equal(date.delivery,true); assert.equal(date.day,'2026-12-26'); assert.equal(date.slot,'morning');
+});
+
 test('weekday and clock choices are interpreted then checked against delivery policy',()=>{
   const now=Date.parse('2026-12-21T12:00:00Z');
   const saturday=signals('Saturday morning',now);
@@ -64,3 +86,4 @@ test('mixed stop and delivery intent asks first, then honours an explicit STOP',
     assert.equal((await tms.shipment(ndr.awb)).opted_out,true);
   } finally { store.close(); }
 });
+
