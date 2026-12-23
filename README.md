@@ -1,79 +1,108 @@
-# Dellivery · NDR Rescue Desk
+# Dellivery NDR Rescue Desk
 
-Dellivery’s multilingual agent helps recover failed cash-on-delivery shipments. Customers can reschedule, fix an address, or switch to prepaid in a WhatsApp-style chat. The agent updates the TMS without duplicate bookings, and ops can take over when needed.
+A multilingual rescue workflow for failed cash-on-delivery deliveries. Customers can confirm a delivery slot, correct an address, switch to prepaid, or decline the order. Confirmed outcomes are written to the TMS and shown in a shipment timeline.
 
-**Problem:** When a cash-on-delivery (COD) shipment fails, the manual call queue reaches too few customers before the parcel is returned. Each return-to-origin (RTO) costs a brand ₹150–₹200. How can the desk reach customers sooner, recover the deliveries it can, and reliably update the transport management system (TMS) without duplicating a courier stop?
+[Open the demo](https://dellivery-ndr-rescue-ruddy.vercel.app/)
 
-**Solution:** Poll the TMS for non-delivery reports (NDRs), open a WhatsApp-style conversation in English, Hindi, Hinglish or Tamil, confirm a supported outcome, then apply it to the TMS. The ops desk can see case history and take over. See [the discovery note](docs/discovery.md) for the baseline, target metrics, risks, and pilot scope.
+![Operations desk with synthetic shipments](docs/desk-preview.png)
 
-```text
-TMS open NDR feed ── paginated polling ──> SQLite cases + timeline
-                                                │
-                                    WhatsApp-style web chat
-                                                │
- Ops inbox <── case view / takeover ─── rules-based dialogue
-                                                │
-                                     explicit confirmation
-                                                │
-                              SQLite outbox ──> TMS write-back
-```
+## Why it is useful
+
+| Capability | Evidence |
+| --- | --- |
+| English, Hindi, Hinglish and Tamil dialogue | 300/300 supplied sample outcomes matched by the local evaluation harness |
+| Safe recovery after an uncertain TMS response | Durable outbox, shipment reconciliation and stable idempotency keys |
+| Customer privacy | Encrypted records, masked operator messages and categorical model inputs |
+| Pilot outcome measurement | A live monitor reports observed delivery and RTO rates with coverage |
+
+The supplied conversations are a templated sample. A confirmed rescue action does not prove a shipment was delivered. The cost illustration and evaluation limits are in [docs/evaluation.md](docs/evaluation.md).
+
+## Evaluation checklist and proof
+
+| Checklist area | Points | Proof |
+| --- | ---: | --- |
+| Discovery and scope | 10 | [Discovery note](docs/discovery.md) |
+| TMS integration | 15 | [TMS client](src/tms.js), [agent tests](test/agent.test.js), [pagination and write recovery tests](test/hardening.test.js) |
+| Conversation agent | 20 | [Language and edge cases](src/language.js), [multilingual tests](test/conversation-edge-cases.test.js), [300-case evaluation](docs/evaluation.md) |
+| Write-back and timeline | 15 | [Durable actions](src/agent.js), [outcome tracking](src/outcomes.js), [hosted lost-write test](test/hosted-eval.test.js) |
+| Ops console | 15 | [Console UI](public/app.js), [UI tests](test/ui.test.js), [workspace preview](docs/desk-preview.png) |
+| Safety | 10 | [PII masking](src/privacy.js), [hosted access controls](src/hosted-eval.js), [security tests](test/security.test.js) |
+| Engineering | 15 | [Build and run](package.json), [deployment container](Dockerfile), [complete automated suite](test/) |
+| Bonus | +30 | [Observed delivery and RTO metrics](src/outcomes.js), [outcome coverage tests](test/hardening.test.js) |
+
+## Demo walkthrough
+
+Use the synthetic workspace at the live demo or run it locally. Follow this sequence so the conversation, transport write and safety controls are visible in order.
+
+1. Open a synthetic shipment and use customer chat. Try `kal morning bhej do` and confirm the proposed time with `haan ji`.
+2. Reopen the shipment timeline and check the single re-attempt write and confirmation event.
+3. Run `node --test test/hardening.test.js test/hosted-eval.test.js` to replay the lost-response case. The mock TMS applies the write and drops its response. Recovery reads the TMS state and does not duplicate the action.
+4. Send `STOP` in a separate synthetic chat. Inspect an operator message containing contact or address details and confirm the masked view. Run `node --test test/privacy-erasure.test.js test/security.test.js` for opt-out and privacy checks.
+5. Review delivery-observation metrics in the operator workspace. This bonus monitor is meaningful when the connected TMS provides delivery statuses. The suite includes simulated outcome coverage.
 
 ## Run locally
 
-Python **3.11+**, no third-party Python packages. From this directory:
+Requires Node.js 24.
 
-```bash
-python app.py
+```sh
+npm ci
+npm start
 ```
 
-Open <http://127.0.0.1:8080>. To populate the queue, create a **sandbox** tenant with the [TMS sandbox docs](https://d2fx6o52qv8n2b.cloudfront.net/) and set its issued key as `TMS_API_KEY` before restarting. The app polls when the key is present. You can open the customer view from any case in Ops. For tests only, the eval endpoints can each use their own sandbox key instead.
+Open `http://localhost:3000`. The local workspace uses six synthetic shipments and a local TMS. No external service or API key is needed for the demo. The app loads `.env` from the current directory. Copy `.env.example` for local settings and keep the file private. Runtime records and the development key are stored under `.data/`, which is excluded from Git.
 
-```bash
-curl -fsS -X POST 'https://d2fx6o52qv8n2b.cloudfront.net/v1/sandbox/tenants' \
-  -H 'Content-Type: application/json' -d '{"name":"your-ndr-pilot"}'
+Run checks from the project root.
+
+```sh
+npm test
+npm run eval -- /path/to/sample_conversations.jsonl
+npm run audit:release
 ```
 
-Keep the issued key private. Do not check it into Git or paste it into screenshots. `.env.example` lists configuration; export or pass the values to the process (the app does not auto-load dotenv).
+The private pilot pack is not part of the repository. The evaluation command does not print conversation text. For the live sandbox smoke test, `npm run smoke:live` creates a fresh synthetic tenant and performs writes against that tenant.
 
-| Variable | Default | Purpose |
-|---|---|---|
-| `TMS_API_KEY` | unset | Sandbox key for the ops poller. |
-| `ENABLE_EVAL` | `0` | Set to `1` only for the evaluation window. |
-| `OPS_PASSWORD` | unset | HTTP Basic account `ops`. Choose a long unique value for hosted use. |
-| `HOST`, `PORT` | `127.0.0.1`, `8080` | Bind address and port. Non-loopback requires an ops password of at least 16 characters. |
-| `DB_PATH` | `./dellivery.sqlite3` | SQLite file. Hosted deployment must use a persistent disk. |
-| `POLL_SECONDS` | `180` | Delay after a polling pass; a failed pass is retried on the next interval. |
-| `REMINDER_SECONDS`, `ESCALATION_SECONDS` | `1800`, `1800` | Silence before one reminder, then time before handoff. |
+## Architecture
 
-## Reviewer deployment
-
-Deploy the included Dockerfile to a **container host with HTTPS and persistent storage**. Use one replica, mount a volume at `/data`, and make it writable by UID 10001. Set `OPS_PASSWORD` and `TMS_API_KEY` in the host's secret settings and set `ENABLE_EVAL=1` for automated grading. The health endpoint is `GET /health`. Use a **new public GitHub repo** for source only; do not publish the pilot pack, SQLite storage, keys, chat URLs, or `.env`. Provide the deployed base URL to reviewers and disable eval afterward.
-
-The exact eval contract is:
-
-| Route | Request | Response |
-|---|---|---|
-| `POST /api/eval/conversations` | `{"awb":"…","tms_api_key":"…"}` | `{"conversation_id":"…","messages":[{"text":"…"}]}` |
-| `POST /api/eval/conversations/{id}/messages` | `{"text":"…"}` | `{"messages":[{"text":"…"}]}` |
-
-The latter waits for its synchronous write attempt. If the TMS still cannot be reached after bounded retries, it explicitly reports that confirmation is pending or not available; the durable outbox can retry without changing the key. Evaluator credentials stay in process memory. If the server restarts mid-eval, restart with the same AWB and key to re-register the credential and recover its case. The ops poller credential comes from the environment.
-
-## Correctness and safety
-
-- **One logical write:** Stable idempotency key scoped to tenant, NDR and action. Persisted before requests; retries after timeouts, 429 and 5xx reuse the exact key and payload. Do not claim a TMS update until it is acknowledged. Permanent write rejections are sent to ops.
-- **Customer consent:** Confirm re-attempt, address, prepaid and RTO before writing. Dates use IST, today through +3, no Sundays. Address changes require a house/flat number, landmark, city and serviceable PIN. Switching to prepaid is not a receipt or successful delivery.
-- **No external AI or prompt logging:** This is a deterministic multilingual intent-and-slot agent, not a generative chatbot. No customer PII goes to model providers. No request/body diagnostic logging. The customer can verify an address in their private chat; the ops transcript masks it. Pending address data is held briefly in the case/outbox and should be protected by disk encryption and retention controls in production.
-- **No unwanted outreach:** STOP immediately suppresses local outreach, persists opt-out in the TMS, and sends no follow-up. One reminder only. Human takeover pauses the agent.
-- **Honest measurement:** Queue metrics count opened chats, confirmed outcomes, rescue actions ÷ contacted, and median time to resolution. The rescue rate is a proxy, not delivered-after-recovery or actual RTO reduction.
-- **Pilot boundary:** The sandbox web chat puts the opening message in the customer's token-protected inbox; it does not send live WhatsApp, SMS, or email invitations. A live pilot still needs a verified messaging provider, delivery receipts, stronger staff identity/roles, retention controls, and real courier delivery outcomes. No geo lookup, payments, multilingual free-form generation or brand-config UI. Language templates and parsers are bounded and benefit from independent native speaker QA.
-
-## Verify
-
-```bash
-python -m unittest discover -s tests -v
-python -m unittest test_dialogue test_agent -v
-python eval_harness.py /path/to/sample_conversations.jsonl --with-scheduler
-PYTHONPATH=. python tests/live_smoke.py
+```mermaid
+flowchart LR
+  TMS["Paginated TMS NDR feed"] --> Poller["Poller and rate budget"]
+  Poller --> Agent["Conversation policy"]
+  Agent <--> Chat["Customer web chat or signed gateway"]
+  Agent --> Outbox["Durable write queue"]
+  Outbox --> TMS
+  Agent --> EncryptedStore["Encrypted conversation store"]
+  EncryptedStore --> Ops["Protected operations workspace"]
+  TMS --> Outcomes["Delivery outcome monitor"]
+  Outcomes --> Ops
 ```
 
-The supplied fixture harness scores structured outcome details and tests the real local timer for silent conversations. Add `--pilot-spend-inr` to calculate cost per confirmed rescue action **proxy** with a known spend; use verified deliveries for real unit economics. No pilot rows are included in this source. The live smoke test mints an isolated sandbox tenant and writes only test shipments. Local fault tests cover a lost success response, replay across restart, and no duplicate TMS reschedule.
+The local policy recognizes intents, dates, slots and address fields. It validates pincodes and re-checks proposals before writing. It asks for clarification and hands off after repeated unclear turns. Optional standalone model arbitration receives bounded categorical features and falls back to the local policy on invalid or unavailable responses.
+
+The TMS client applies rate limits and exponential backoff to safe reads. A write is checkpointed before dispatch. If the response is ambiguous, the system checks shipment state before reusing the same idempotency key. Polling resumes from a saved page and deduplicates shipments.
+
+The hosted evaluation hook uses an expiring, signed, channel-specific capability. A conversation ID by itself cannot submit customer text. Evaluation cases are isolated from the operator queue and metrics. Hosted customer routes and operations require their respective capabilities or credentials.
+
+## Operations and safety
+
+The operations workspace supports search and filters, a conversation and event timeline, metrics, and takeover controls that pause or resume automation. An authorized operator can copy a short-lived customer-chat link for the intended customer. Polled customer conversations require that customer channel for messages and TMS actions. Operators cannot impersonate a customer through the hosted workspace. Synthetic demo cases remain available for a complete interaction.
+
+Operator-visible chat text is masked for phone numbers, email addresses, pincodes, links and address details. Application logs record fixed event categories and measurements without customer text. Optional model requests use categorical features instead of raw messages. Records at rest are encrypted. The agent does not promise refunds, discounts or free delivery. STOP suppresses outreach and queues a TMS opt-out.
+
+Delivery outcomes are checked after the configured observation window. The dashboard distinguishes confirmed rescue actions from delivered outcomes and shows observation coverage. Metrics need a cohort and baseline agreed with the transport team before they can support a pilot-impact claim.
+
+## Hosted setup
+
+The public landing page uses synthetic shipments. The protected live workspace and evaluation hooks have independent feature flags. `ENABLE_LIVE_WORKSPACE=true` enables hosted operations, chat and maintenance routes. `ENABLE_EVAL_HOOKS=true` enables the automated evaluation contract. Keep evaluation hooks disabled outside the evaluator window unless they are required for submission testing. Both paths have rate limits and evaluation cases stay out of the live queue.
+
+Vercel requires a private Blob store, a stable 32-byte `DESK_DEMO_KEY`, `EVAL_DATA_KEY`, an `OPS_LIVE_TOKEN` of at least 16 characters and `CRON_SECRET`. Configure `TMS_API_KEY` and `ENABLE_TMS_POLL=true` only when ingesting the sandbox feed. `ENABLE_TMS_POLL` needs a TMS key with the required read and write permissions. Set `PUBLIC_BASE_URL`, `CHANNEL_WEBHOOK_URL` and `CHANNEL_WEBHOOK_SECRET` only when a trusted HTTPS gateway is connected.
+
+The standalone server needs a stable `DATA_KEY`, an `OPS_TOKEN` of at least 16 characters, and a writable `/data` volume. Keep credentials, local databases, customer records and the pilot pack outside source control. See [deployment and security notes](docs/launch-security.md) before connecting a real channel or tenant.
+
+## References
+
+- [Discovery and pilot targets](docs/discovery.md)
+- [Evaluation results and cost calculation](docs/evaluation.md)
+- [Architecture and data flow](ARCHITECTURE.md)
+- [Hardening assessment](docs/assessment.md)
+- [Public privacy notice](public/privacy.html)
+- [Terms](public/terms.html)
