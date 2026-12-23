@@ -28,7 +28,7 @@ The supplied conversations are a templated sample. A confirmed rescue action doe
 | Ops console | 15 | [Console UI](public/app.js), [UI tests](test/ui.test.js), [live workspace](https://dellivery-ndr-rescue-ruddy.vercel.app/ops) |
 | Safety | 10 | [PII masking](src/privacy.js), [hosted access controls](src/hosted-eval.js), [security tests](test/security.test.js) |
 | Engineering | 15 | [Build and run](package.json), [deployment container](Dockerfile), [complete automated suite](test/) |
-| Bonus | +30 | [Visible sample evaluation panel](public/index.html), [evaluation and cost calculation](docs/evaluation.md), [outcome tests](test/hardening.test.js) |
+| Bonus | +30 | [Sample evaluation harness and cost calculation](docs/evaluation.md), [automated outcome tests](test/hardening.test.js) |
 
 ## Demo walkthrough
 
