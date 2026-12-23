@@ -29,7 +29,8 @@ test('chat capabilities expire and authenticate the case with a 256-bit tag',()=
   assert.equal(readChatCapability(token,key,{now:Date.now()+25*60*60*1000}),null);
   const changed=(token[0]==='A'?'B':'A')+token.slice(1);
   assert.equal(readChatCapability(changed,key),null);
-  const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  const alphabet=[...'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz',
+    '0','1','2','3','4','5','6','7','8','9','-','_'];
   const last=alphabet.indexOf(token.at(-1));
   const noncanonical=token.slice(0,-1)+alphabet[last^1];
   assert.deepEqual(Buffer.from(noncanonical,'base64url'),Buffer.from(token,'base64url'));
