@@ -16,7 +16,7 @@
 
 ## Current results
 
-- Automated suite passed **63 tests** on the latest complete run.
+- Automated suite passed **64 tests** on the latest complete run.
 - Ticket selection and refresh stay interactive while remote detail requests remain pending. Tests also verify that prefetch stays capped while moving keyboard focus through the queue. Real hosted latency should be measured again after deployment.
 - The supplied 300 conversation sample produced **300/300** gold-action matches. Details and cost assumptions are in [evaluation](evaluation.md).
 - Workspace sharding retained 5,200 generated poll records while excluding legacy evaluation records.

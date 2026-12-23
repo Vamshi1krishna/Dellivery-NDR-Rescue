@@ -113,6 +113,7 @@ export function operatorSessions(store,secret,{now=()=>Date.now(),guard=null}={}
     }
     if (!String(req.headers?.['content-type'] || '').toLowerCase().startsWith('application/json'))
       return reply(415,{error:'JSON required'});
+    let stage='read_body';
     try {
       let raw;
       if (req.body!==undefined) raw=typeof req.body==='string'?req.body:JSON.stringify(req.body);
@@ -126,10 +127,15 @@ export function operatorSessions(store,secret,{now=()=>Date.now(),guard=null}={}
       try { input=JSON.parse(raw)?.token; } catch { return reply(400,{error:'Invalid JSON'}); }
       if (typeof input!=='string' || input.length>512 || !same(input,secret)) return reply(401,{error:'Access token was not accepted'});
       const sid=randomBytes(32).toString('base64url'), absolute=now()+ABSOLUTE_MS;
+      stage='persist_session';
       await store.create(sessionId(sid),absolute);
+      stage='set_cookie';
       const token=issue(sid,absolute); setCookie(req,res,token);
       return reply(200,{authenticated:true,expiresAt:token.exp});
-    } catch { return reply(503,{error:'Sign-in unavailable'}); }
+    } catch (error) {
+      console.error(JSON.stringify({event:'operator_session_failure',stage,type:error?.constructor?.name || 'Error'}));
+      return reply(503,{error:'Sign-in unavailable'});
+    }
   }
   return {authorized,handle};
 }

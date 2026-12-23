@@ -7,6 +7,7 @@ import { issueChatCapability, readChatCapability } from '../src/chat-capability.
 import { createRequestGuard } from '../src/request-guard.js';
 import { StoreConflict } from '../src/vercel-blob-store.js';
 import { customerHandler, maintenanceHandler } from '../src/hosted-routes.js';
+import { operatorSessions } from '../src/operator-session.js';
 import { evalHooksEnabled, liveWorkspaceEnabled } from '../src/features.js';
 
 class MemoryCAS {
@@ -63,6 +64,21 @@ test('maintenance requires the exact bearer secret before doing work',async()=>{
   await maintenanceHandler({maintenance:async()=>{calls++;}},'short')(
     {method:'GET',headers:{authorization:'Bearer short'}},{writeHead:s=>{status=s;},end(){}});
   assert.equal(status,401); assert.equal(calls,1);
+});
+
+test('operator session failures log a fixed stage and omit error details',async()=>{
+  const logs=[], prior=console.error, secret='operator-test-secret-long-enough';let status;
+  console.error=value=>logs.push(String(value));
+  try {
+    const sessions=operatorSessions({create:async()=>{throw new Error('private backend response');}},secret);
+    await sessions.handle({method:'POST',headers:{host:'desk.test',origin:'https://desk.test','content-type':'application/json'},
+      socket:{encrypted:true},body:{token:secret}},
+    {writeHead:value=>{status=value;},setHeader(){},end(){}});
+  } finally { console.error=prior; }
+  assert.equal(status,503);
+  const event=JSON.parse(logs[0]);
+  assert.deepEqual(event,{event:'operator_session_failure',stage:'persist_session',type:'Error'});
+  assert.equal(logs.join('').includes('private backend response'),false);
 });
 
 test('customer routes reject bare IDs and forged capabilities',async()=>{
