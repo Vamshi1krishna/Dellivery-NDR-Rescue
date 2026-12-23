@@ -60,6 +60,20 @@ test('selected case presents the next action for each state',()=>{
   assert.match(ui.run("nextAction({status:'resolved',outcome:'prepaid'})"),/Prepaid link requested/);
   assert.match(ui.run("nextAction({status:'opted_out'})"),/suppressed/);
 });
+test('dashboard distinguishes the labelled sample benchmark from live rescue metrics',async()=>{
+  const ui=environment();
+  assert.match(html,/Synthetic benchmark/);
+  assert.match(html,/300 \/ 300/);
+  assert.match(html,/183/);
+  assert.match(html,/₹225/);
+  assert.match(html,/₹1\.23/);
+  ui.context.fetch=async()=>({status:200,ok:true,json:async()=>({contacted:3,resolved:1,rescued:1,rescuedPct:100,
+    medianMinutes:0,costPerRescueINR:2.25,costIsDemo:true,mode:'demo',poll:{running:false}})});
+  await ui.run('metrics()');
+  assert.equal(ui.elements.get('m-rescued').textContent,'1');
+  assert.equal(ui.elements.get('m-time').textContent,'–');
+  assert.equal(ui.elements.get('m-cost').textContent,'Operational cost not measured');
+});
 test('ticket selection paints its queue summary before loading the detail response',async()=>{
   const ui=environment(); let resolveFetch;
   ui.context.fetch=()=>new Promise(resolve=>{resolveFetch=resolve;});
@@ -76,8 +90,8 @@ test('queue refresh does not wait for a remote ticket detail read',async()=>{
   const ui=environment();let detailStarted=false;
   const response=data=>({status:200,ok:true,json:async()=>data});
   ui.context.fetch=path=>{
-    if(path==='/api/ops/metrics')return Promise.resolve(response({contacted:1,resolved:0,rescuedPct:0,
-      medianMinutes:null,costPerRescueINR:null,mode:'tms',poll:{running:false}}));
+    if(path==='/api/ops/metrics')return Promise.resolve(response({contacted:1,resolved:0,rescued:0,rescuedPct:0,
+      medianMinutes:null,costPerRescueINR:null,costIsDemo:false,mode:'tms',poll:{running:false}}));
     if(String(path).startsWith('/api/ops/conversations?'))return Promise.resolve(response({conversations:[{
       id:'case-1',awb:'DLV123',brand:'Example',reason:'ADDRESS_ISSUE',language:'en',status:'handoff',updated_at:'2026-12-21T00:00:00Z'
     }]}));
@@ -158,3 +172,4 @@ test('live workspace keeps sign-out without the protected transport banner',()=>
   assert.equal(link.href,'/');
   assert.doesNotMatch(transport,/Protected live workspace · Transport-linked shipments/);
 });
+
